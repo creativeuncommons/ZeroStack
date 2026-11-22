@@ -53,10 +53,11 @@ response = client.chat.completions.create(
 ## 🏛️ Core Architectural Invariants
 
 - **Zero 3rd-Party Dependencies**: The entire stack, test suites, and examples rely strictly on the Python standard library (`sqlite3`, `json`, `hashlib`, `urllib`, `dataclasses`, `time`, `pathlib`, `uuid`, `ast`, `re`, `bisect`). Zero `pip install` required.
-- **Orchestration Overhead Budget**: The cumulative pipeline turn overhead across all 5 systems (`Trace Start` + `Loop Journal` + `Vault Mask` + `BM25 Prune` + `MCP Dispatch` + `Vault Restore` + `Loop Commit` + `Trace Span Close`) executes in **< 5.0 ms** combined latency (measured: **0.655 ms** p50, **1.743 ms** p95).
+- **Orchestration Overhead Budget**: The cumulative pipeline turn overhead across all 5 systems (`Trace Start` + `Loop Journal` + `Vault Mask` + `BM25 Prune` + `MCP Dispatch` + `Vault Restore` + `Loop Commit` + `Trace Span Close`) executes in **< 5.0 ms** combined latency (measured: **0.585 ms** p50, **0.763 ms** p95).
 - **Zero Data Leakage & Fourfold Spillover Defense**: Sensitive credentials, PII, and customer secrets never cross into model prompts or tool discovery indices unmasked. Ephemeral in-memory surrogates (`[SSN_1]`, `[CREDIT_CARD_1]`, `[BEARER_TOKEN_1]`) are reconciled strictly in volatile RAM. Persistent journals and SQLite WAL files contain zero raw sensitive data.
 - **High-Density Structured Context Scaling**: Ingests massive tabular contexts (1,000+ rows / 3,000+ entities) in **22.3 ms** via $O(M \log M)$ bisect interval insertion. Post-inference citation unmasking is decoupled from table size, executing in **0.195 ms** (< 1.0 ms SLA).
 - **Deterministic Crash Recovery**: Injected hard process kills mid-loop resume from the exact committed step without re-executing non-idempotent tool side-effects or dropping distributed trace lineage.
+- **3-Tier Concurrency & Storage Architecture**: Zero-dependency async WAL batching + lock-free `?mode=ro` readers + PID/hex sharding (`ZEROSTACK_SHARD_BY_PID=1`), multi-node WAL streaming (Litestream/LiteFS), and drop-in PEP-249 PostgreSQL adapters (`PostgresJournalAdapter` / `PostgresTelemetryAdapter`). See [ENTERPRISE_PLAYBOOK.md](ENTERPRISE_PLAYBOOK.md).
 - **Automated Upstream Submodule Drift Sentinel**: ZeroStack links directly to the five upstream `creativeuncommons` repositories via Git submodules. An automated daily CI drift sentinel updates submodules, executes regression suites across all 5 phases, and prevents broken or drifting community commits from polluting ZeroStack.
 
 ---

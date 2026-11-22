@@ -71,6 +71,7 @@ def run_benchmark_suite(iterations: int = 1000, output_report_path: Optional[str
             sp.set_attribute("iter", i)
             sp.set_attribute("env", "bench")
         lat_trace_us.append((time.perf_counter() - t0) * 1_000_000)
+    tracer.close()
     stats_trace = calc_stats(lat_trace_us)
 
     # 2. ZeroLeak Benchmark: Baseline vs Enhanced Custom Organizational Entities
@@ -235,6 +236,8 @@ def run_benchmark_suite(iterations: int = 1000, output_report_path: Optional[str
         # 8. Trace span finish (on context manager exit)
         lat_composite_ms.append((time.perf_counter() - t0) * 1000)
 
+    comp_tracer.close()
+    comp_loop.journal.close()
     stats_composite = calc_stats(lat_composite_ms)
 
     leak_p50_delta = stats_leak_custom["p50"] - stats_leak_baseline["p50"]

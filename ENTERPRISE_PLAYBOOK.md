@@ -206,21 +206,74 @@ For multi-hour batch workflows, ZeroStack's `ZeroLoop` provides atomic commit-be
 3. **Multi-Tenant State Isolation**:
    Mismatched `session_id` or `trace_id` lookups fail closed. Under high concurrency (25+ threads), workers cannot access or unmask another tenant's vault.
 4. **Sub-5ms End-to-End Latency SLA**:
-   Across 1,000 iterations, the composite orchestration overhead measures **0.67 ms (p50)** and **1.61 ms (p95)**, operating with a 3x headroom margin beneath the strict 5.0 ms ceiling.
+   Across 1,000 iterations, the composite orchestration overhead measures **0.585 ms (p50)** and **0.763 ms (p95)** (`AgentTrace` persisted span overhead dropped to **11.5 μs p50 / 64.4 μs p99** via single-writer async WAL batching), operating with a >6x headroom margin beneath the strict 5.0 ms ceiling.
 5. **Air-Gapped Network Isolation**:
    ZeroStack makes zero network socket calls during initialization or execution. It is fully certified for offline VPCs, classified networks, and sovereign cloud environments.
 
 ---
 
-## 7. Verification & CI Conformance Gate
+## 7. SQLite Concurrency Architecture & 3-Tier Scaling Guide
+
+Embedded SQLite gives ZeroStack Day-1 zero-dependency portability, zero server provisioning, and sub-millisecond persistence—while our **3-Tier Concurrency Architecture** removes traditional SQLite write bottlenecks as your fleet grows:
+
+| Scaling Tier | Target Deployment | Mechanism & Guarantees | External Dependencies |
+| :--- | :--- | :--- | :--- |
+| **Tier 1: Hardened Stdlib SQLite WAL (Default)** | Single node, multi-thread, or multi-process Uvicorn/Gunicorn workers | Dedicated single-writer async batching daemon (`AgentTrace` & `HyperGate`), `BEGIN IMMEDIATE` + exponential backoff retry (`ZeroLoop`), lock-free `?mode=ro` WAL readers, optional per-PID sharding (`ZEROSTACK_SHARD_BY_PID=1`) & 2-level hex subdirs (`ZEROSTACK_SHARD_LOOP_SUBDIRS=1`). | **0** (100% Python stdlib) |
+| **Tier 2: Multi-Node SQLite Ecosystem Extensions** | Stateless multi-pod Kubernetes fleets without dedicated Postgres clusters | **Litestream** streams WAL frames continuously to S3/GCS/Azure for cross-pod `ZeroLoop` recovery; **LiteFS / rqlite / libSQL** replicate SQLite across nodes; **DuckDB** runs analytical aggregations directly over telemetry artifacts. | Infrastructure sidecars (code unchanged) |
+| **Tier 3: Pluggable Enterprise Storage Protocols** | Shared managed PostgreSQL (RDS / Cloud SQL / Aurora) fleets | Swap SQLite cleanly via `JournalStore`, `TelemetryStore`, and `GatewayTelemetryStore` Protocols using the built-in `PostgresJournalAdapter` & `PostgresTelemetryAdapter` over any PEP-249 DB-API 2.0 pool (`psycopg`, `psycopg2`). | User-supplied DB-API pool only |
+
+### Tier 1 Empirical Benchmarks (Zero-Dep Hardened WAL)
+- **Single-Writer Async WAL Batching (`AgentTrace`)**: **11.5 μs (p50)**, **20.4 μs (p95)**, **64.4 μs (p99)** across 1,000 composite spans (**77,670 spans/sec** sustained in standalone micro-benchmark).
+- **8-Process OS Stress Test (`spawn`)**: 8 concurrent OS processes writing 25 spans each (`agenttrace.db` shared + `agenttrace_pid_*.db` sharded) and 20 gateway turns each (`HyperGateRouter`) complete with **0 `SQLITE_BUSY` failures**, **0 dropped records**, and **100% cross-shard read aggregation**.
+- **Atomic EventJournal Contention (`ZeroLoop`)**: 4 concurrent OS processes appending 25 hash-chained events each onto the exact same `loop_id` produce **100/100 verified SHA-256 events** (`verify_chain() == VERIFIED`).
+
+### Tier 1 Multi-Process Configuration (Zero Config Changes)
+```bash
+export ZEROSTACK_SHARD_BY_PID=1         # Eliminates cross-worker SQLite lock contention
+export ZEROSTACK_SHARD_LOOP_SUBDIRS=1   # Distributes loop DBs across 2-level hex tries (<aa>/<bb>/)
+export ZEROSTACK_ASYNC_BATCHING=1       # Dedicated single-writer batched WAL commits (default)
+```
+
+### Tier 3 Drop-In PostgreSQL Migration (Shared Multi-Region Fleets)
+When your organization outgrows single-node SQLite storage, inject your existing `psycopg` / `psycopg_pool` connection factory with zero changes to agent logic:
+
+```python
+import psycopg_pool  # Or any PEP-249 DB-API 2.0 connection pool
+from zerostack import (
+    EnterpriseConfig,
+    ZeroStackPipeline,
+    PostgresJournalAdapter,
+    PostgresTelemetryAdapter,
+)
+
+pool = psycopg_pool.ConnectionPool("postgresql://user:pass@pg-host:5432/zerostack")
+
+cfg = EnterpriseConfig(
+    app_name="MultiRegionSupportAgent",
+    journal_factory=lambda session_id: PostgresJournalAdapter(
+        conn_factory=pool.getconn,
+        loop_id=session_id,
+    ),
+    telemetry_store=PostgresTelemetryAdapter(
+        conn_factory=pool.getconn,
+        async_batching=True,
+    ),
+)
+
+pipeline = ZeroStackPipeline(cfg)
+```
+
+---
+
+## 8. Verification & CI Conformance Gate
 
 To audit the complete suite in your CI/CD pipeline or before deployment:
 
 ```bash
-# 1. Run all 34 unit and integration tests across Phase 1 to Phase 7
+# 1. Run all 37 unit, integration, multi-process, and storage adapter tests across Phases 1 to 7
 python3 -m unittest discover -s tests/
 
-# 2. Run high-concurrency multi-threaded stress suite
+# 2. Run high-concurrency, multi-process & Postgres adapter stress suite
 python3 -m zerostack.cli stress
 
 # 3. Run full conformance, contract drift, and performance benchmark gate

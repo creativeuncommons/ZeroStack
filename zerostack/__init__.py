@@ -15,6 +15,14 @@ from zerostack.config import EnterpriseConfig
 from zerostack.pipeline import ZeroStackPipeline, ZeroStackSession
 from zerostack.middleware import wrap_openai, wrap_anthropic, wrap_llm
 from zerostack.doctor import run_doctor_audit
+from zerostack.storage import (
+    JournalStore,
+    TelemetryStore,
+    GatewayTelemetryStore,
+    SQLiteHardenedProfile,
+    PostgresJournalAdapter,
+    PostgresTelemetryAdapter,
+)
 from ecosystem_loader import zeroleak
 
 # Re-export CustomEntityRule for zero-friction sensitivity definitions
@@ -26,6 +34,12 @@ __all__ = [
     "ZeroStackPipeline",
     "ZeroStackSession",
     "CustomEntityRule",
+    "JournalStore",
+    "TelemetryStore",
+    "GatewayTelemetryStore",
+    "SQLiteHardenedProfile",
+    "PostgresJournalAdapter",
+    "PostgresTelemetryAdapter",
     "wrap_openai",
     "wrap_anthropic",
     "wrap_llm",

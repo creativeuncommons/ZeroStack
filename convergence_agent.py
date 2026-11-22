@@ -329,7 +329,21 @@ class ConvergenceAgent:
     ) -> Dict[str, Any]:
         """
         Executes the full 5-step financial analysis agent workflow across all 5 systems.
+        Flushes async telemetry cleanly after spans exit (including crash injection).
         """
+        try:
+            return self._run_financial_audit_workflow_inner(
+                raw_user_prompt=raw_user_prompt,
+                simulate_crash_step=simulate_crash_step,
+            )
+        finally:
+            self.tracer.flush(timeout=5.0)
+
+    def _run_financial_audit_workflow_inner(
+        self,
+        raw_user_prompt: str,
+        simulate_crash_step: Optional[int] = None
+    ) -> Dict[str, Any]:
         t_pipeline_start = time.perf_counter()
         timing_metrics: Dict[str, float] = {}
 
@@ -511,6 +525,12 @@ class ConvergenceAgent:
         Rehydrates state after an abrupt crash, preserving W3C distributed traceparent
         and preventing duplicate execution of non-idempotent tool calls.
         """
+        try:
+            return self._resume_from_crash_inner()
+        finally:
+            self.tracer.flush(timeout=5.0)
+
+    def _resume_from_crash_inner(self) -> Dict[str, Any]:
         t_resume_start = time.perf_counter()
         
         # 1. Rehydrate ZeroLoop state
@@ -599,3 +619,16 @@ class ConvergenceAgent:
             "restored_summary": restored_summary,
             "timing_metrics": timing_metrics
         }
+
+    def close(self):
+        """Flushes buffered telemetry spans and closes persistent SQLite connections cleanly."""
+        if hasattr(self, "loop") and self.loop is not None:
+            try:
+                self.loop.journal.close()
+            except Exception:
+                pass
+        if hasattr(self, "tracer") and self.tracer is not None:
+            try:
+                self.tracer.close()
+            except Exception:
+                pass

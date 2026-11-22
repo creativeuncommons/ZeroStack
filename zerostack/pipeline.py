@@ -62,12 +62,19 @@ class ZeroStackSession:
         self.root_span.set_attribute("session_id", self.session_id)
         self.root_span.set_attribute("w3c.traceparent", self.w3c_traceparent)
 
-        # 2. Initialize durable loop if enabled
+        # 2. Initialize durable loop if enabled (supports custom JournalStore via journal_factory)
         if self.pipeline.config.enable_wal_journal:
+            custom_journal = (
+                self.pipeline.config.journal_factory(self.session_id)
+                if self.pipeline.config.journal_factory is not None
+                else None
+            )
             self.loop = zeroloop.DurableLoop(
                 loop_id=self.session_id,
                 task_name=self.pipeline.config.app_name,
-                storage_dir=self.pipeline.config.storage_dir
+                storage_dir=self.pipeline.config.storage_dir,
+                sharded_subdirs=self.pipeline.config.sharded_loop_subdirs,
+                journal=custom_journal,
             )
             self.loop.journal.set_meta("traceparent", self.w3c_traceparent)
             self.loop.journal.set_meta("trace_id", self.trace_id)
@@ -77,9 +84,12 @@ class ZeroStackSession:
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         try:
-            if self.loop and self.loop.state != zeroloop.LoopState.COMPLETED:
-                if exc_type is None:
-                    self.loop.complete(final_output="Session turn finished cleanly")
+            if self.loop:
+                if self.loop.state != zeroloop.LoopState.COMPLETED:
+                    if exc_type is None:
+                        self.loop.complete(final_output="Session turn finished cleanly")
+                    else:
+                        self.loop.journal.close()
                 else:
                     self.loop.journal.close()
         finally:
@@ -88,6 +98,7 @@ class ZeroStackSession:
                     self.root_span.set_attribute("error", True)
                     self.root_span.set_attribute("error.message", str(exc_val))
                 self.span_ctx.__exit__(exc_type, exc_val, exc_tb)
+            self.pipeline.tracer.flush(timeout=5.0)
 
     def mask(self, text: str) -> str:
         """De-identifies sensitive entities into type-aware surrogate tokens."""
@@ -159,15 +170,29 @@ class ZeroStackPipeline:
     def __init__(self, config: Optional[EnterpriseConfig] = None):
         self.config = config or EnterpriseConfig()
 
-        # Initialize AgentTrace
+        # Initialize AgentTrace (supports hardened PID sharding or pluggable Postgres TelemetryStore)
         self.tracer = agenttrace.AgentTracer(
             service_name=self.config.app_name,
-            storage_dir=self.config.trace_dir
+            storage_dir=self.config.trace_dir,
+            storage=self.config.telemetry_store,
+            shard_by_pid=self.config.shard_by_pid,
+            async_batching=self.config.async_telemetry_batching,
         )
 
         # Persistent ZeroLeak instance preserving in-memory vault across turn lifecycle
         self._vault = None
         self._init_vault()
+
+    def flush(self, timeout: float = 5.0) -> bool:
+        """Flushes buffered telemetry spans to persistent storage."""
+        if hasattr(self, "tracer") and self.tracer is not None:
+            return self.tracer.flush(timeout=timeout)
+        return True
+
+    def close(self):
+        """Flushes and closes underlying tracer/storage connections cleanly."""
+        if hasattr(self, "tracer") and self.tracer is not None:
+            self.tracer.close()
 
     def _init_vault(self):
         if self.config.custom_rules:

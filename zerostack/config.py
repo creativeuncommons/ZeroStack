@@ -9,7 +9,7 @@ Zero external dependencies: 100% Python standard library.
 
 import os
 import sys
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -34,6 +34,11 @@ class EnterpriseConfig:
     enable_wal_journal: bool = True
     enable_otlp_tracing: bool = True
     max_durable_steps: int = 50
+    shard_by_pid: bool = False
+    sharded_loop_subdirs: bool = False
+    async_telemetry_batching: bool = True
+    journal_factory: Optional[Callable[[str], Any]] = None
+    telemetry_store: Optional[Any] = None
     custom_rules: List[zeroleak.CustomEntityRule] = field(default_factory=list)
 
     @classmethod
@@ -44,13 +49,19 @@ class EnterpriseConfig:
         app_name = os.environ.get("ZEROSTACK_APP_NAME", "ZeroStackEnterpriseAgent")
         top_k = int(os.environ.get("ZEROSTACK_TOP_K_TOOLS", "5"))
         enable_pruning = os.environ.get("ZEROSTACK_ENABLE_PRUNING", "true").lower() in ("1", "true", "yes")
+        shard_by_pid = os.environ.get("ZEROSTACK_SHARD_BY_PID", "false").lower() in ("1", "true", "yes")
+        sharded_loop_subdirs = os.environ.get("ZEROSTACK_SHARD_LOOP_SUBDIRS", "false").lower() in ("1", "true", "yes")
+        async_batching = os.environ.get("ZEROSTACK_ASYNC_BATCHING", "true").lower() not in ("0", "false", "no")
 
         return cls(
             app_name=app_name,
             storage_dir=storage_dir,
             trace_dir=trace_dir,
             default_top_k_tools=top_k,
-            enable_bm25_pruning=enable_pruning
+            enable_bm25_pruning=enable_pruning,
+            shard_by_pid=shard_by_pid,
+            sharded_loop_subdirs=sharded_loop_subdirs,
+            async_telemetry_batching=async_batching,
         )
 
     def add_custom_rule(
