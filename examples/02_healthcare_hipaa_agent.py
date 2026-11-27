@@ -99,14 +99,15 @@ class HIPAACareCoordinatorAgent:
             loop.step_complete(outputs={"sanitized_note": masked_intake})
 
             # Define protected internal tool using @vault.protect_tool
-            # Receives authentic MRN internally, but caller/LLM only sees [PATIENT_MRN_1]
+            # Receives authentic MRN internally under trusted trace_context, while caller sees [PATIENT_MRN_1]
             @self.vault.protect_tool
-            def fetch_ehr_chart(mrn: str, _trace_id: str = trace_id) -> Dict[str, Any]:
+            def fetch_ehr_chart(mrn: str) -> Dict[str, Any]:
                 return ClinicalEHRDatabase.query_patient_chart(mrn)
 
             # Step 2: Internal chart retrieval
             loop.step_start("ehr_query", inputs={"target": "[PATIENT_MRN_1]"})
-            chart_data = fetch_ehr_chart("[PATIENT_MRN_1]", _trace_id=trace_id)
+            with self.vault.trace_context(trace_id):
+                chart_data = fetch_ehr_chart("[PATIENT_MRN_1]")
             loop.step_complete(outputs={"chart_retrieved": True})
 
             # Step 3: Clinical Reasoning Simulation (External Cloud LLM Prompt)

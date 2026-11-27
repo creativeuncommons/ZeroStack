@@ -3,7 +3,7 @@
 CreativeUnCommons Ecosystem CI Grader & Conformance Sentinel
 ============================================================
 Usage:
-    python3 0_Projects/EcosystemConvergenceSuite/scripts/ecosystem-check [--audit] [--summary] [--verbose]
+    python3 scripts/ecosystem-check [--audit] [--summary] [--verbose]
 
 Audits & Gates:
 1. Zero 3rd-Party Dependencies: Asserts 100% Python standard library usage across all 5 packages.

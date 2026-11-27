@@ -7,7 +7,7 @@ Welcome to **ZeroStack**. This guide will take you from zero to a production-rea
 ## ⏱️ 5-Minute "Clone & Run" Walkthrough
 
 ### 1. Requirements
-* **Python 3.9+**
+* **Python 3.10+**
 * **Zero 3rd-Party Dependencies** (`pip install` is never required; uses 100% Python standard library).
 
 ### 2. Verify Your Environment in 5 Seconds
@@ -49,8 +49,13 @@ If you already have an existing agent or LLM loop and simply want **instant PII/
 from ecosystem_loader import zeroleak, hypergate
 
 # 1. Initialize engines (zero disk overhead, pure RAM)
+tool_schemas = [
+    {"name": "lookup_invoice", "description": "Look up customer invoice status", "inputSchema": {"type": "object"}},
+    {"name": "check_balance", "description": "Check account balance", "inputSchema": {"type": "object"}},
+    {"name": "deploy_cluster", "description": "Deploy Kubernetes cluster", "inputSchema": {"type": "object"}},
+]
 vault = zeroleak.ZeroLeak()
-pruner = hypergate.ToolPruner()  # Registers your tool catalog
+pruner = hypergate.ToolPruner(tool_schemas)  # Registers your tool catalog
 
 # Pipe 1: Mask raw prompt before sending to any cloud LLM
 raw_prompt = "Process invoice for user alice@acme.com, SSN 123-45-6789, API key sk-live-99a8b7c6d5e4."
@@ -58,7 +63,7 @@ trace_id = "sess_001"
 clean_prompt = vault.mask(raw_prompt, trace_id=trace_id)
 # clean_prompt -> "Process invoice for user [EMAIL_1], SSN [SSN_1], API key [API_KEY_1]."
 
-# Pipe 2: Prune 500+ tool schemas down to the top-5 in 0.13 ms
+# Pipe 2: Prune large tool catalogs down to the top-K relevant schemas
 active_tools = pruner.prune(clean_prompt, top_k=5)
 
 # (Invoke your LLM of choice here using clean_prompt and active_tools)
@@ -75,38 +80,39 @@ final_output = vault.unmask(mock_llm_response, trace_id=trace_id)
 
 ### 1. LangChain / LangGraph Adapter
 
-Connect ZeroLeak and ZeroLoop directly via standard LangChain Callbacks and Tool wrappers:
+> **Security Note:** LangChain `BaseCallbackHandler` hooks (`on_llm_start` / `on_chat_model_start`) are observational — mutating local callback arguments does **not** sanitize outbound wire payloads sent by `ChatOpenAI` or `ChatAnthropic`. Instead, mask inputs via a pre/post `RunnableLambda` (or wrap the underlying SDK client directly with `zerostack.wrap_openai` / `zerostack.wrap_anthropic`) and bind tools to a module-level `vault`:
 
 ```python
-from langchain.callbacks.base import BaseCallbackHandler
+from langchain_core.runnables import RunnableLambda
 from langchain.tools import tool
-from ecosystem_loader import zeroleak, zeroloop
+from ecosystem_loader import zeroleak
 
-class ZeroLeakCallbackHandler(BaseCallbackHandler):
-    """Intercepts prompts and outputs across LangChain chains."""
-    def __init__(self, trace_id: str):
-        self.vault = zeroleak.ZeroLeak()
-        self.trace_id = trace_id
+# Define a shared in-memory vault at module scope so invocation wrappers and tools share one session
+vault = zeroleak.ZeroLeak()
 
-    def on_llm_start(self, serialized, prompts, **kwargs):
-        # Mask every prompt crossing the network boundary
-        for i, prompt in enumerate(prompts):
-            prompts[i] = self.vault.mask(prompt, trace_id=self.trace_id)
+def make_zeroleak_chain(model, trace_id: str):
+    """Wraps a LangChain runnable with true pre-wire masking and post-response restitution."""
+    def _pre_mask(prompt_text: str) -> str:
+        return vault.mask(prompt_text, trace_id=trace_id)
 
-    def on_llm_end(self, response, **kwargs):
-        # Unmask completions for client presentation
-        for generations in response.generations:
-            for gen in generations:
-                gen.text = self.vault.unmask(gen.text, trace_id=self.trace_id)
+    def _post_unmask(response) -> str:
+        content = getattr(response, "content", response)
+        return vault.unmask(str(content), trace_id=trace_id)
+
+    return RunnableLambda(_pre_mask) | model | RunnableLambda(_post_unmask)
 
 # Protecting LangChain Tools against surrogate parameter injection:
-# @vault.protect_tool unmasks surrogate parameters for internal execution,
-# then defangs and re-masks outputs before sending back to LLM context:
+# @vault.protect_tool unmasks surrogate parameters inside trusted vault.trace_context(trace_id),
+# rejects untrusted _trace_id kwargs, and defangs/re-masks outputs before returning to LLM context:
 @tool
 @vault.protect_tool
-def execute_bank_transfer(client_email: str, amount: float, _trace_id: str = "sess_001") -> str:
+def execute_bank_transfer(client_email: str, amount: float) -> str:
     """Internal tool receives authentic email (e.g. alice@acme.com), not [EMAIL_1]."""
     return f"Transferred ${amount} to {client_email}"
+
+# Dispatch inside trusted trace context (never pass _trace_id in model-visible kwargs):
+# with vault.trace_context("sess_001"):
+#     tool_out = execute_bank_transfer.invoke({"client_email": "[EMAIL_1]", "amount": 25.0})
 ```
 
 ### 2. CrewAI Interceptor

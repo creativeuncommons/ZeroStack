@@ -48,6 +48,7 @@ class ZeroStackSession:
         self.w3c_traceparent = None
         self.loop = None
         self.step_idx = 0
+        self.unmasked_fields_skipped = 0
 
     def __enter__(self):
         # 1. Start root telemetry span
@@ -108,6 +109,48 @@ class ZeroStackSession:
         """Restitutes surrogate tokens back to their raw values in-memory."""
         return self.pipeline.vault.unmask(text, trace_id=self.trace_id)
 
+    @property
+    def entities_masked(self) -> int:
+        """Returns the cumulative count of masked entities recorded for this session trace."""
+        if not self.trace_id:
+            return 0
+        receipt = self.pipeline.vault.get_audit_receipt(self.trace_id)
+        return int(getattr(receipt, "masked_count", 0)) if receipt is not None else 0
+
+    def _mask_structure(self, obj: Any, _depth: int = 0) -> Any:
+        """Recursively masks strings and string dict keys before WAL persistence or return."""
+        if _depth > 32:
+            raise ValueError("ZeroStack _mask_structure max recursion depth (32) exceeded")
+        if isinstance(obj, str):
+            return self.mask(obj)
+        if isinstance(obj, dict):
+            return {
+                (self.mask(k) if isinstance(k, str) else k): self._mask_structure(v, _depth + 1)
+                for k, v in obj.items()
+            }
+        if isinstance(obj, list):
+            return [self._mask_structure(item, _depth + 1) for item in obj]
+        if isinstance(obj, tuple):
+            return tuple(self._mask_structure(item, _depth + 1) for item in obj)
+        return obj
+
+    def _unmask_structure(self, obj: Any, _depth: int = 0) -> Any:
+        """Recursively unmasks surrogate tokens across values and string dict keys in-memory."""
+        if _depth > 32:
+            raise ValueError("ZeroStack _unmask_structure max recursion depth (32) exceeded")
+        if isinstance(obj, str):
+            return self.unmask(obj)
+        if isinstance(obj, dict):
+            return {
+                (self.unmask(k) if isinstance(k, str) else k): self._unmask_structure(v, _depth + 1)
+                for k, v in obj.items()
+            }
+        if isinstance(obj, list):
+            return [self._unmask_structure(item, _depth + 1) for item in obj]
+        if isinstance(obj, tuple):
+            return tuple(self._unmask_structure(item, _depth + 1) for item in obj)
+        return obj
+
     def prune_tools(
         self,
         query: str,
@@ -123,7 +166,7 @@ class ZeroStackSession:
         return pruner.prune(query, top_k=k, enable_toolpacks=self.pipeline.config.enable_toolpacks)
 
     def execute_mcp_tool(self, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
-        """Executes a tool call via fast-path ZeroMCP JSON-RPC."""
+        """Executes a tool call via ZeroMCP JSON-RPC with WAL masking and in-memory restore."""
         self.step_idx += 1
         with self.pipeline.tracer.span(
             f"tool.{tool_name}",
@@ -132,36 +175,57 @@ class ZeroStackSession:
             parent_span_id=self.root_span_id
         ) as tspan:
             tspan.set_attribute("tool.name", tool_name)
-            
-            # Commit before step in durable loop
-            step_meta = None
+
+            # Mask inputs strictly before durable WAL journaling (zero raw PII on disk)
+            masked_arguments = self._mask_structure(arguments or {})
+
+            def _invoke_mcp_masked(*_args, **_kwargs) -> Dict[str, Any]:
+                # Restore authentic parameters strictly in memory for ZeroMCP dispatch
+                dispatch_arguments = self._unmask_structure(masked_arguments)
+                rpc_req = {
+                    "jsonrpc": "2.0",
+                    "id": self.step_idx,
+                    "method": "tools/call",
+                    "params": {"name": tool_name, "arguments": dispatch_arguments}
+                }
+                resp = zeromcp.handle_single_request(rpc_req)
+                if "error" in resp and isinstance(resp["error"], dict) and resp["error"].get("code") == -32600:
+                    init_resp = zeromcp.handle_single_request({
+                        "jsonrpc": "2.0",
+                        "id": 0,
+                        "method": "initialize",
+                        "params": {
+                            "protocolVersion": "2024-11-05",
+                            "capabilities": {},
+                            "clientInfo": {"name": self.pipeline.config.app_name, "version": "1.0.0"},
+                        },
+                    })
+                    if init_resp and "error" not in init_resp:
+                        zeromcp.handle_single_request({
+                            "jsonrpc": "2.0",
+                            "method": "notifications/initialized",
+                            "params": {},
+                        })
+                        resp = zeromcp.handle_single_request(rpc_req)
+                if "error" in resp:
+                    masked_err = self._mask_structure(resp["error"])
+                    raise RuntimeError(f"ZeroMCP tool execution error for '{tool_name}': {masked_err}")
+                return self._mask_structure(resp.get("result", {}))
+
             if self.loop:
-                step_meta = self.loop.step_start(
+                self.loop.step_start(
                     step_name=f"step_{self.step_idx}_{tool_name}",
-                    tool_name=tool_name,
-                    inputs=arguments
+                    inputs={"tool_name": tool_name, "arguments": masked_arguments},
                 )
-                if step_meta.get("cached"):
-                    return step_meta["cached_output"]
+                masked_res = self.loop.execute_tool(
+                    tool_name=tool_name,
+                    tool_fn=_invoke_mcp_masked,
+                    inputs=masked_arguments,
+                )
+                self.loop.step_complete(outputs=masked_res)
+                return masked_res
 
-            # Dispatch via ZeroMCP
-            rpc_req = {
-                "jsonrpc": "2.0",
-                "id": self.step_idx,
-                "method": "tools/call",
-                "params": {"name": tool_name, "arguments": arguments}
-            }
-            resp = zeromcp.handle_single_request(rpc_req)
-            if "error" in resp:
-                raise RuntimeError(f"ZeroMCP tool execution error for '{tool_name}': {resp['error']}")
-
-            res_content = resp.get("result", {})
-            
-            # Commit result to durable journal
-            if self.loop and step_meta:
-                self.loop.step_complete(outputs=res_content)
-
-            return res_content
+            return _invoke_mcp_masked()
 
 
 class ZeroStackPipeline:
@@ -286,5 +350,7 @@ class ZeroStackPipeline:
                 "masked_prompt": masked_prompt,
                 "tools_presented": len(pruned_tools),
                 "model_response": clean_output,
+                "entities_masked": sess.entities_masked,
+                "unmasked_fields_skipped": sess.unmasked_fields_skipped,
                 "latency_ms": round(duration_ms, 3)
             }

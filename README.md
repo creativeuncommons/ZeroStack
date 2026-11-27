@@ -2,7 +2,7 @@
 
 [![ZeroStack CI](https://github.com/creativeuncommons/ZeroStack/actions/workflows/ci.yml/badge.svg)](https://github.com/creativeuncommons/ZeroStack/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Python Version](https://img.shields.io/badge/python-3.9%2B-blue)](https://www.python.org/)
+[![Python Version](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![Dependencies](https://img.shields.io/badge/dependencies-0%20(Pure%20Stdlib)-brightgreen)](scripts/zerostack-check)
 [![Overhead Budget](https://img.shields.io/badge/turn%20latency-<5.0ms-brightgreen)](benchmarks/BENCHMARK_REPORT.md)
 
@@ -38,6 +38,17 @@ from zerostack import wrap_openai
 
 # Wrap any existing OpenAI client in 1 line
 client = wrap_openai(OpenAI())
+
+enterprise_tools = [
+    {
+        "type": "function",
+        "function": {
+            "name": "lookup_ledger",
+            "description": "Look up customer ledger balance by record ID",
+            "parameters": {"type": "object", "properties": {"customer": {"type": "string"}}},
+        },
+    }
+]
 
 # Outbound prompts are automatically sanitized of PII, tools are pruned via BM25, 
 # distributed W3C traces are captured, and responses are transparently unmasked!

@@ -199,9 +199,11 @@ class TestPhase5TableDensityAndSpillover(unittest.TestCase):
 
         time.sleep(0.02)
 
-        # Phase 2: Intermediate read / unmask touches the entry
+        # Phase 2: Intermediate read / unmask touches the entry (re-fetch detached snapshot)
         self.agent.vault.unmask("Checking [EMAIL_1]", trace_id=self.trace_id)
-        t_phase2 = entry.last_accessed
+        entries_after = self.agent.vault.vault.get_session_entries(self.trace_id)
+        entry_after = [e for e in entries_after if e.token == "[EMAIL_1]"][0]
+        t_phase2 = entry_after.last_accessed
         self.assertGreater(t_phase2, t_init, "unmask() must update entry last_accessed timestamp")
 
         time.sleep(0.02)
