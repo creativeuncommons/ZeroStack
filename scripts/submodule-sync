@@ -5,9 +5,9 @@ ZeroStack Automated Submodule Sync & Drift Sentinel
 Automatically synchronizes Git submodules from creativeuncommons upstream repos,
 executes the full regression suite, and gates pointer advancement:
 
-1. Updates submodules: packages/ZeroMCP, HyperGate, ZeroLeak, ZeroLoop, AgentTrace.
+1. Updates submodules: packages/ZeroMCP, HyperGate, ZeroLeak, ZeroLoop, AgentTrace, ZeroGuard.
 2. Audits Zero 3rd-party dependencies across all packages.
-3. Executes 25 integration tests (Phases 1 through 5).
+3. Executes all ecosystem integration tests (Phases 1 through 8).
 4. Verifies fault injection & deterministic crash recovery.
 5. Performs JSON-RPC / MCP wire contract drift detection.
 6. Enforces the < 5.0 ms pipeline turn latency budget.
@@ -41,7 +41,7 @@ def main():
     print("=" * 70)
 
     # 1. Fetch and update submodules to latest main
-    print("\n[1/3] Pulling latest upstream commits for all 5 submodules...")
+    print("\n[1/3] Pulling latest upstream commits for all 6 submodules...")
     run_cmd(["git", "submodule", "update", "--remote", "--merge"])
     diff = run_cmd(["git", "status", "--porcelain", "packages/"], check=False).stdout.strip()
 
@@ -55,7 +55,10 @@ def main():
     # 2. Run the full ZeroStack release gatekeeper
     print("\n[2/3] Executing ZeroStack Release Gatekeeper Audit...")
     audit_res = run_cmd([sys.executable, str(SCRIPT_DIR / "zerostack-check"), "--audit"], check=False)
-    print(audit_res.stdout)
+    if audit_res.stdout:
+        print(audit_res.stdout)
+    if audit_res.stderr and audit_res.stderr.strip():
+        print(audit_res.stderr, file=sys.stderr)
 
     if audit_res.returncode != 0:
         print("\n❌ SUBMODULE AUDIT FAILED! Drift or performance regression detected.")
@@ -63,7 +66,7 @@ def main():
         run_cmd(["git", "submodule", "update", "--force"])
         sys.exit(1)
 
-    print("\n[3/3] Drift Sentinel Verified: All 5 submodules conform 100% to ZeroStack contracts.")
+    print("\n[3/3] Drift Sentinel Verified: All 6 submodules conform 100% to ZeroStack contracts.")
 
     if "--commit" in sys.argv:
         if diff:

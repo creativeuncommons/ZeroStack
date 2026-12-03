@@ -4,9 +4,10 @@ ZeroStack High-Performance Production Pipeline
 Unified enterprise orchestration coordinating:
 1. ZeroLeak: Sub-millisecond pre-inference PII/secret masking and vault mapping.
 2. HyperGate: BM25 semantic tool pruning (reducing token context costs by 40-70%).
-3. ZeroMCP: Zero-overhead Model Context Protocol JSON-RPC 2.0 tool execution.
-4. ZeroLoop: Commit-before-step durable SQLite WAL state machine with crash rehydration.
-5. AgentTrace: Distributed W3C traceparent logging and OTLP telemetry sinks.
+3. ZeroGuard: Sub-millisecond deterministic policy firewall & surrogate egress defense.
+4. ZeroMCP: Zero-overhead Model Context Protocol JSON-RPC 2.0 tool execution.
+5. ZeroLoop: Commit-before-step durable SQLite WAL state machine with crash rehydration.
+6. AgentTrace: Distributed W3C traceparent logging and OTLP telemetry sinks.
 
 Zero external dependencies: 100% Python standard library.
 """
@@ -24,10 +25,11 @@ REPO_ROOT = PACKAGE_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from ecosystem_loader import zeromcp, hypergate, zeroleak, zeroloop, agenttrace
+from ecosystem_loader import zeromcp, hypergate, zeroleak, zeroloop, agenttrace, zeroguard
 from zerostack.config import EnterpriseConfig
 
 MAX_INPUT_CHARS = 2_000_000
+
 
 def take_bounded_slice(text: str, max_chars: int = MAX_INPUT_CHARS) -> str:
     """Defensive stream ingestion bounds: takes a safe slice to prevent memory exhaustion."""
@@ -37,7 +39,7 @@ def take_bounded_slice(text: str, max_chars: int = MAX_INPUT_CHARS) -> str:
 
 
 class ZeroStackSession:
-    """Manages state, masking, and tracing for an individual execution session."""
+    """Manages state, masking, policy checks, and tracing for an individual execution session."""
 
     def __init__(self, pipeline: "ZeroStackPipeline", session_id: str):
         self.pipeline = pipeline
@@ -49,6 +51,8 @@ class ZeroStackSession:
         self.loop = None
         self.step_idx = 0
         self.unmasked_fields_skipped = 0
+        self.policy_checks = 0
+        self.policy_blocked = 0
 
     def __enter__(self):
         # 1. Start root telemetry span
@@ -117,6 +121,22 @@ class ZeroStackSession:
         receipt = self.pipeline.vault.get_audit_receipt(self.trace_id)
         return int(getattr(receipt, "masked_count", 0)) if receipt is not None else 0
 
+    def evaluate_command(self, command: str) -> zeroguard.EvaluationVerdict:
+        """Evaluates a shell command against ZeroGuard deterministic policy rules."""
+        self.policy_checks += 1
+        verdict = self.pipeline.guard.evaluate_command(command, session_id=self.session_id)
+        if not verdict.allowed:
+            self.policy_blocked += 1
+        return verdict
+
+    def evaluate_write(self, path: str, content: Optional[str] = None) -> zeroguard.EvaluationVerdict:
+        """Evaluates a file write path against ZeroGuard deterministic policy rules."""
+        self.policy_checks += 1
+        verdict = self.pipeline.guard.evaluate_write(path, content=content, session_id=self.session_id)
+        if not verdict.allowed:
+            self.policy_blocked += 1
+        return verdict
+
     def _mask_structure(self, obj: Any, _depth: int = 0) -> Any:
         """Recursively masks strings and string dict keys before WAL persistence or return."""
         if _depth > 32:
@@ -157,16 +177,23 @@ class ZeroStackSession:
         tools: List[Dict[str, Any]],
         top_k: Optional[int] = None
     ) -> List[Dict[str, Any]]:
-        """Filters a large tool catalog to the top-K semantically relevant tools via BM25."""
-        if not self.pipeline.config.enable_bm25_pruning or not tools:
+        """Pre-filters policy-banned tools via ZeroGuard, then prunes to top-K via HyperGate BM25."""
+        if not tools:
             return tools
 
+        candidate_tools = tools
+        if self.pipeline.config.enable_policy_guard:
+            candidate_tools = self.pipeline.guard.filter_allowed_tools(candidate_tools)
+
+        if not self.pipeline.config.enable_bm25_pruning or not candidate_tools:
+            return candidate_tools
+
         k = top_k or self.pipeline.config.default_top_k_tools
-        pruner = hypergate.ToolPruner(tools)
+        pruner = hypergate.ToolPruner(candidate_tools)
         return pruner.prune(query, top_k=k, enable_toolpacks=self.pipeline.config.enable_toolpacks)
 
     def execute_mcp_tool(self, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
-        """Executes a tool call via ZeroMCP JSON-RPC with WAL masking and in-memory restore."""
+        """Executes a tool call via ZeroMCP JSON-RPC with ZeroGuard pre-dispatch check, WAL masking, and restore."""
         self.step_idx += 1
         with self.pipeline.tracer.span(
             f"tool.{tool_name}",
@@ -176,8 +203,25 @@ class ZeroStackSession:
         ) as tspan:
             tspan.set_attribute("tool.name", tool_name)
 
-            # Mask inputs strictly before durable WAL journaling (zero raw PII on disk)
+            # Mask inputs strictly before policy scan & durable WAL journaling (zero raw PII on disk)
             masked_arguments = self._mask_structure(arguments or {})
+
+            # Deterministic ZeroGuard pre-dispatch enforcement (incl. ZeroLeak surrogate egress scan)
+            if self.pipeline.config.enable_policy_guard:
+                verdict = self.pipeline.guard.evaluate_tool_call(
+                    tool_name,
+                    masked_arguments,
+                    session_id=self.session_id,
+                )
+                self.policy_checks += 1
+                tspan.set_attribute("policy.decision", verdict.decision.value)
+                tspan.set_attribute("policy.rule_id", verdict.rule_id or "")
+                tspan.set_attribute("policy.risk_score", verdict.risk_score)
+                tspan.set_attribute("policy.escalated", verdict.escalated)
+                if not verdict.allowed:
+                    self.policy_blocked += 1
+                    tspan.set_attribute("error", True)
+                    raise zeroguard.PolicyViolationError(verdict)
 
             def _invoke_mcp_masked(*_args, **_kwargs) -> Dict[str, Any]:
                 # Restore authentic parameters strictly in memory for ZeroMCP dispatch
@@ -229,7 +273,7 @@ class ZeroStackSession:
 
 
 class ZeroStackPipeline:
-    """Enterprise-grade coordinator for the ZeroStack software suite."""
+    """Enterprise-grade coordinator for the 6-engine ZeroStack software suite."""
 
     def __init__(self, config: Optional[EnterpriseConfig] = None):
         self.config = config or EnterpriseConfig()
@@ -246,6 +290,10 @@ class ZeroStackPipeline:
         # Persistent ZeroLeak instance preserving in-memory vault across turn lifecycle
         self._vault = None
         self._init_vault()
+
+        # Deterministic ZeroGuard policy engine
+        self._guard = None
+        self._init_guard()
 
     def flush(self, timeout: float = 5.0) -> bool:
         """Flushes buffered telemetry spans to persistent storage."""
@@ -264,11 +312,36 @@ class ZeroStackPipeline:
         else:
             self._vault = zeroleak.ZeroLeak()
 
+    def _init_guard(self):
+        rules = list(self.config.policy_rules)
+        if self.config.policy_path and Path(self.config.policy_path).exists():
+            loaded, _ = zeroguard.load_policy_file(self.config.policy_path)
+            rules.extend(loaded)
+        if self.config.block_surrogate_egress_tools:
+            rules.append(
+                zeroguard.PolicyRule(
+                    rule_id="zerostack-surrogate-egress",
+                    trigger=zeroguard.RuleTrigger.TOOL,
+                    level=zeroguard.EnforcementLevel.ENFORCE,
+                    deny_tools=list(self.config.block_surrogate_egress_tools),
+                    block_surrogate_egress=True,
+                    say="Masked PII surrogate tokens are blocked from leaving via external egress tools.",
+                    fix="Strip surrogate tokens or route through an approved internal tool.",
+                )
+            )
+        self._guard = zeroguard.ZeroGuardEngine(rules=rules)
+
     @property
     def vault(self):
         if self._vault is None:
             self._init_vault()
         return self._vault
+
+    @property
+    def guard(self) -> zeroguard.ZeroGuardEngine:
+        if self._guard is None:
+            self._init_guard()
+        return self._guard
 
     @classmethod
     def create_enterprise(
@@ -276,14 +349,18 @@ class ZeroStackPipeline:
         app_name: str = "EnterpriseAgent",
         custom_rules: Optional[List[zeroleak.CustomEntityRule]] = None,
         storage_dir: Optional[str] = None,
-        trace_dir: Optional[str] = None
+        trace_dir: Optional[str] = None,
+        policy_rules: Optional[List[zeroguard.PolicyRule]] = None,
+        policy_path: Optional[str] = None,
     ) -> "ZeroStackPipeline":
         """Factory constructor for zero-boilerplate enterprise initialization."""
         cfg = EnterpriseConfig(
             app_name=app_name,
             storage_dir=storage_dir,
             trace_dir=trace_dir,
-            custom_rules=custom_rules or []
+            custom_rules=custom_rules or [],
+            policy_rules=policy_rules or [],
+            policy_path=policy_path,
         )
         return cls(cfg)
 
@@ -306,6 +383,38 @@ class ZeroStackPipeline:
         self._init_vault()
         return self
 
+    def add_policy_rule(
+        self,
+        rule_id: str,
+        trigger: str,
+        *,
+        level: str = "enforce",
+        deny: Optional[List[str]] = None,
+        pattern: Optional[str] = None,
+        deny_tools: Optional[List[str]] = None,
+        block_surrogate_egress: bool = False,
+        say: str = "",
+        fix: str = "",
+        ok: Optional[List[str]] = None,
+        bad: Optional[List[str]] = None,
+    ) -> "ZeroStackPipeline":
+        """Registers a ZeroGuard policy rule on this pipeline."""
+        self.config.add_policy_rule(
+            rule_id=rule_id,
+            trigger=trigger,
+            level=level,
+            deny=deny,
+            pattern=pattern,
+            deny_tools=deny_tools,
+            block_surrogate_egress=block_surrogate_egress,
+            say=say,
+            fix=fix,
+            ok=ok,
+            bad=bad,
+        )
+        self._init_guard()
+        return self
+
     def session(self, session_id: Optional[str] = None) -> ZeroStackSession:
         """Creates an execution context for an individual multi-turn agent interaction."""
         sid = session_id or f"session_{uuid.uuid4().hex[:12]}"
@@ -320,7 +429,8 @@ class ZeroStackPipeline:
     ) -> Dict[str, Any]:
         """
         Executes a complete turnkey agent turn with pre-inference masking,
-        BM25 tool pruning, durable execution commit, inference, and post-inference re-identification.
+        ZeroGuard capability pre-filtering, BM25 tool pruning, durable WAL commit,
+        inference, and post-inference re-identification.
         """
         t0 = time.perf_counter()
         safe_input = take_bounded_slice(user_prompt)
@@ -328,7 +438,7 @@ class ZeroStackPipeline:
             # 1. Pre-inference masking
             masked_prompt = sess.mask(safe_input)
 
-            # 2. BM25 tool pruning
+            # 2. ZeroGuard capability filtering + HyperGate BM25 tool pruning
             pruned_tools = sess.prune_tools(masked_prompt, available_tools or [])
 
             # 3. Model Inference (if callable provided)
@@ -352,5 +462,7 @@ class ZeroStackPipeline:
                 "model_response": clean_output,
                 "entities_masked": sess.entities_masked,
                 "unmasked_fields_skipped": sess.unmasked_fields_skipped,
-                "latency_ms": round(duration_ms, 3)
+                "policy_checks": sess.policy_checks,
+                "policy_blocked": sess.policy_blocked,
+                "latency_ms": round(duration_ms, 3),
             }

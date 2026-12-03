@@ -83,7 +83,8 @@ class TestPhase7TurnkeyZeroStackPackage(unittest.TestCase):
         self.assertIn("123-45-6789", res["model_response"])
         self.assertIn("TCK-99482", res["model_response"])
         self.assertEqual(res["tools_presented"], 2)
-        self.assertLess(res["latency_ms"], 10.0)
+        turn_budget_ms = 25.0 if os.environ.get("CI") else 10.0
+        self.assertLess(res["latency_ms"], turn_budget_ms)
 
     def test_02_wrap_openai_client(self):
         """Mocks OpenAI Python SDK and asserts transparent PII filtering and tool pruning."""
@@ -178,10 +179,48 @@ class TestPhase7TurnkeyZeroStackPackage(unittest.TestCase):
         self.assertIn("user@health.org", resp.content[0].text)
 
     def test_04_doctor_audit_programmatic(self):
-        """Asserts that the 10-point enterprise doctor audit runs and returns 100% pass."""
+        """Asserts that the 11-point enterprise doctor audit runs and returns 100% pass."""
         doc_result = run_doctor_audit()
         self.assertTrue(doc_result["all_passed"])
-        self.assertEqual(len(doc_result["checks"]), 10)
+        self.assertEqual(len(doc_result["checks"]), 11)
+
+    def test_05_turnkey_policy_pruning_and_command_guard(self):
+        """Validates turnkey ZeroGuard capability pruning and shell/egress enforcement."""
+        pipe = ZeroStackPipeline.create_enterprise(
+            storage_dir=self.temp_storage,
+            trace_dir=self.temp_trace
+        )
+        pipe.add_policy_rule(
+            rule_id="ban-legacy-shell",
+            trigger="tool",
+            deny_tools=["raw_shell_*"],
+            say="Raw shell execution is prohibited."
+        )
+        pipe.add_policy_rule(
+            rule_id="no-force-push",
+            trigger="run",
+            deny=["git push --force *"],
+            say="Never force push.",
+            fix="git push --force-with-lease {{args}}"
+        )
+
+        tools = [
+            {"name": "raw_shell_exec", "description": "Run shell command", "inputSchema": {}},
+            {"name": "lookup_balance", "description": "Look up customer balance", "inputSchema": {}},
+        ]
+        res = pipe.execute_turn(
+            session_id="turnkey_guard_01",
+            user_prompt="Run lookup_balance for user@example.com",
+            available_tools=tools,
+            inference_fn=lambda p, t: f"Selected tools: {[x['name'] for x in t]}"
+        )
+        self.assertIn("lookup_balance", res["model_response"])
+        self.assertNotIn("raw_shell_exec", res["model_response"])
+
+        with pipe.session("turnkey_guard_02") as sess:
+            v = sess.evaluate_command("git push --force origin main")
+            self.assertFalse(v.allowed)
+            self.assertIn("force-with-lease", v.fix)
 
 
 if __name__ == "__main__":

@@ -2,16 +2,16 @@
 ZeroStack Unified Command Line Interface
 ========================================
 Enterprise CLI commands:
-- `zerostack doctor`: Runs 10-point host environment pre-flight audit.
-- `zerostack check`: Executes full 30-test conformance and drift gate.
+- `zerostack doctor`: Runs 11-point host environment pre-flight audit.
+- `zerostack check`: Executes full conformance and drift gate.
 - `zerostack stress`: Executes Phase 6 high-concurrency stress suite.
+- `zerostack guard`: Delegates to ZeroGuard (`lint`, `try`, `approve`, `check`).
 - `zerostack version`: Displays package version and member package manifest.
 
 Zero external dependencies: 100% Python standard library.
 """
 
 import sys
-import os
 import argparse
 import unittest
 from pathlib import Path
@@ -21,6 +21,7 @@ REPO_ROOT = PACKAGE_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from ecosystem_loader import zeroguard
 from zerostack.doctor import run_doctor_audit
 
 
@@ -32,15 +33,19 @@ def main():
     subparsers = parser.add_subparsers(dest="command", help="Command to execute")
 
     # doctor
-    subparsers.add_parser("doctor", help="Run 10-point enterprise pre-flight environment audit")
+    subparsers.add_parser("doctor", help="Run 11-point enterprise pre-flight environment audit")
 
     # check
-    check_parser = subparsers.add_parser("check", help="Run full 30-test conformance and drift gate")
+    check_parser = subparsers.add_parser("check", help="Run full conformance and drift gate")
     check_parser.add_argument("--verbose", action="store_true", help="Verbose test output")
 
     # stress
     stress_parser = subparsers.add_parser("stress", help="Execute Phase 6 high-concurrency stress test")
     stress_parser.add_argument("--verbose", action="store_true", help="Verbose stress output")
+
+    # guard
+    guard_parser = subparsers.add_parser("guard", help="Run ZeroGuard policy linter, dry-run, or diff")
+    guard_parser.add_argument("guard_args", nargs=argparse.REMAINDER, help="Arguments passed to ZeroGuard CLI")
 
     # version
     subparsers.add_parser("version", help="Show ZeroStack version and package manifest")
@@ -70,11 +75,18 @@ def main():
         res = runner.run(suite)
         sys.exit(0 if res.wasSuccessful() else 1)
 
+    elif args.command == "guard":
+        guard_argv = list(args.guard_args)
+        if guard_argv and guard_argv[0] == "--":
+            guard_argv = guard_argv[1:]
+        zeroguard.main(guard_argv)
+
     elif args.command == "version":
-        print("ZeroStack v1.0.0 (Enterprise Production Release)")
+        print("ZeroStack v1.1.0 (Enterprise Production Release)")
         print("Governing Ecosystem Packages:")
         print("  - ZeroMCP    v1.0.0-rc1 (MCP 2024-11-05 Fast-Path JSON-RPC 2.0)")
         print("  - ZeroLeak   v1.0.0-rc1 (Sub-millisecond PII Tokenization Vault)")
+        print("  - ZeroGuard  v0.1.0     (Deterministic Policy Firewall & Skill Typechecker)")
         print("  - ZeroLoop   v1.0.0-rc1 (Crash-Proof Durable SQLite WAL State Machine)")
         print("  - HyperGate  v0.1.0     (BM25 Tool Pruner & Circuit Breaker Gateway)")
         print("  - AgentTrace v1.0.0-rc1 (W3C Distributed Tracing & OTLP Sinks)")

@@ -18,34 +18,37 @@ Most enterprise AI architectures today rely on a fragile **"dependency house of 
 
 ### The ZeroStack Paradigm
 
-**ZeroStack** replaces this fragmented ecosystem with **five synchronized, zero-dependency engines written strictly in Python standard library**:
+**ZeroStack** replaces this fragmented ecosystem with **six synchronized, zero-dependency engines written strictly in Python standard library** (plus compiled Rust parity crates `*-rs`):
 
 ```
 +-----------------------------------------------------------------------------------+
-|                            ZeroStack Enterprise Turn                              |
+|                        ZeroStack 6-Engine Enterprise Turn                         |
 +-----------------------------------------------------------------------------------+
 |                                                                                   |
 |  1. Ingress Text  ---> [ ZeroLeak ]  Pre-Inference PII De-Identification          |
 |                               |       (Sub-millisecond tokenization vault,         |
 |                               |        custom regex & Shannon entropy rules)      |
 |                               v                                                   |
-|  2. Tool Catalog  ---> [ HyperGate ] BM25 Semantic Tool Pruning                   |
-|                               |       (Slashes 500+ schemas to top-5 in < 1 ms,   |
-|                               |        cutting LLM token costs by 40-70%)         |
+|  2. Tool Catalog  ---> [ ZeroGuard + HyperGate ] Policy Filter + BM25 Pruning     |
+|                               |       (Drops banned tools; prunes 500+ to top-5)  |
 |                               v                                                   |
 |  3. Model Call    ---> [ LLM / Agent ] Clean, sanitized prompt + pruned tools    |
 |                               |                                                   |
 |                               v                                                   |
-|  4. Tool Exec     ---> [ ZeroMCP ]   Model Context Protocol JSON-RPC 2.0          |
+|  4. Policy Gate   ---> [ ZeroGuard ] Deterministic Pre-Dispatch Firewall          |
+|                               |       (Shell lexer, surrogate egress block,       |
+|                               |        retry escalation & SHA-256 policy ledger)  |
+|                               v                                                   |
+|  5. Tool Exec     ---> [ ZeroMCP ]   Model Context Protocol JSON-RPC 2.0          |
 |                               |       (Fast-path execution with CAS caching)      |
 |                               v                                                   |
-|  5. State Persist ---> [ ZeroLoop ]  Commit-Before-Step SQLite WAL Machine        |
+|  6. State Persist ---> [ ZeroLoop ]  Commit-Before-Step SQLite WAL Machine        |
 |                               |       (Crash-proof, sub-5ms recovery, SHA-256)    |
 |                               v                                                   |
-|  6. Telemetry     ---> [ AgentTrace ] Distributed W3C Traceparent & OTLP          |
-|                               |       (In-memory ring buffers, zero egress leaks) |
+|  7. Telemetry     ---> [ AgentTrace ] Distributed W3C Traceparent & OTLP          |
+|                               |       (W3C spans + policy.decision attributes)    |
 |                               v                                                   |
-|  7. Egress Text   <--- [ ZeroLeak ]  Post-Inference Re-Identification             |
+|  8. Egress Text   <--- [ ZeroLeak ]  Post-Inference Re-Identification             |
 |                                       (100% bidirectional restitution in memory)  |
 +-----------------------------------------------------------------------------------+
 ```
@@ -57,8 +60,9 @@ Most enterprise AI architectures today rely on a fragile **"dependency house of 
 | Operational Dimension | Fragmented Market Stack (Presidio + LiteLLM + Langfuse + Temporal) | ZeroStack Enterprise Standard | The ZeroStack Advantage |
 | :--- | :--- | :--- | :--- |
 | **External Dependencies** | **120–180 packages** (PyTorch, transformers, pydantic, anyio, httpx, etc.) | **0 packages** (100% Python Standard Library) | **Zero supply-chain risk.** Installs in seconds without pip conflicts. |
-| **Per-Turn Added Latency** | **250–550 ms** (Neural NER + network pings + proxy overhead) | **0.67 ms (p50) / 1.61 ms (p95)** | **150x to 400x faster execution.** Real-time response for high-throughput apps. |
+| **Per-Turn Added Latency** | **250–550 ms** (Neural NER + network pings + proxy overhead) | **0.91 ms (p50) / 1.35 ms (p95)** across all 6 engines | **150x to 400x faster execution.** Real-time response for high-throughput apps. |
 | **Memory Footprint (RSS)** | **1.8 GB – 3.2 GB** (ML model checkpoints + tensor runtimes) | **< 35 MB** total resident memory | Runs on edge microVMs, AWS Lambda, serverless containers, or air-gapped enclaves. |
+| **Deterministic Policy & Hook Plane** | Prompt-only markdown rules or external OPA/SaaS guardrails | **ZeroGuard** (`21.5 μs` Python / `4 ms` Rust CLI) | Enforces shell lexing, surrogate egress blocks, retry breakers, and anti-weakening CI diffs. |
 | **Air-Gap / VPC Deployment** | **Fails.** Demands remote model downloads and cloud telemetry endpoints. | **Native.** Zero outbound socket connections or external telemetry leaks. | 100% compliant with high-security bank, defense, and healthcare air-gaps. |
 | **State Machine Durability** | Demands external Go/Java cluster (Temporal) or external Postgres DB. | Embedded atomic **SQLite WAL** with cryptographic SHA-256 event chaining. | Instant sub-5ms crash rehydration with zero external server infrastructure. |
 | **Tool Catalog Optimization** | None. Stuffs 50–200 tools into LLM prompt ($$$ token cost + context dilution). | **BM25 Inverted Index**: Prunes 1,000 tools to top-5 in **0.27 ms**. | **40%–70% lower model inference token costs.** |
@@ -81,10 +85,10 @@ cd ZeroStack
 
 ### Pre-Flight Verification (`zerostack doctor`)
 
-Run the automated 10-point enterprise pre-flight inspection to verify environment compatibility in under 100 ms:
+Run the automated 11-point enterprise pre-flight inspection to verify environment compatibility in under 100 ms:
 
 ```bash
-python3 -m zerostack.doctor
+python3 -m zerostack.cli doctor
 ```
 
 ```text
@@ -94,15 +98,16 @@ python3 -m zerostack.doctor
   🟢 PASS   | Python Runtime (>= 3.10)               | Detected Python 3.12.2
   🟢 PASS   | Zero 3rd-Party Dependencies            | 100% Pure Python Standard Library verified
   🟢 PASS   | SQLite WAL Mode Concurrency            | SQLite journal mode: WAL
-  🟢 PASS   | In-Memory Ring Buffer Allocation       | 50,000 slots allocated in 4.19 ms
-  🟢 PASS   | W3C Distributed Traceparent Protocol   | Formatted: 00-fa31f5b6c3c0455da19...
+  🟢 PASS   | In-Memory Ring Buffer Allocation       | 50,000 slots allocated in 4.14 ms
+  🟢 PASS   | W3C Distributed Traceparent Protocol   | Formatted: 00-4a7f5ff18f5949f58f5...
   🟢 PASS   | ZeroLeak PII De-Identification Engine  | Masking & restoration verified in < 0.1 ms
   🟢 PASS   | HyperGate BM25 Inverted Index Pruning  | Semantic tool ranking verified in < 0.05 ms
   🟢 PASS   | ZeroMCP JSON-RPC 2.0 Fast Dispatch     | Fast-path in-memory dispatch verified (< 0.02 ms)
   🟢 PASS   | ZeroLoop SHA-256 State Chaining        | Chain verified: True
   🟢 PASS   | Air-Gapped Network Isolation           | Zero outbound telemetry pings; VPC & enclave safe
+  🟢 PASS   | ZeroGuard Deterministic Policy Engine  | Shell lexer & surrogate egress verified (< 0.15 ms)
 ===========================================================================
-Outcome: 🎉 10/10 CHECKS PASSED - ENVIRONMENT IS ENTERPRISE READY
+Outcome: 🎉 11/11 CHECKS PASSED - ENVIRONMENT IS ENTERPRISE READY
 ```
 
 ---
@@ -194,6 +199,12 @@ For multi-hour batch workflows, ZeroStack's `ZeroLoop` provides atomic commit-be
 1. The new container rehydrates state in **< 5 ms**.
 2. Already-executed non-idempotent tool calls (e.g., credit card charges, wire transfers) are recognized via deterministic idempotency keys and **not re-executed**.
 3. Distributed traceparent lineage remains continuous and unbroken.
+
+### Pattern 5: Deterministic Policy Firewall, Surrogate Egress Defense & Graduated Rollout (`ZeroGuard`)
+Roll out new security rules safely without halting engineering velocity:
+1. **Deploy in `shadow` mode:** Log policy matches into `ZeroGuard`'s SHA-256 audit chain and `AgentTrace` (`policy.decision`, `policy.rule_id`) with zero disruptions.
+2. **Promote to `warn` / `ask`:** Surface inline guidance (`fix:`) or human confirmation prompts.
+3. **Lock in `enforce` + CI Anti-Weakening:** Block masked PII surrogates (`[SSN_1]`) from leaving via external egress tools, break agent retry loops on attempt 2+, and gate PRs via `python3 -m zerostack.cli guard check --policy-diff base.json head.json`.
 
 ---
 

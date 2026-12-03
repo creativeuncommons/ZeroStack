@@ -1,77 +1,82 @@
-# ZeroStack: 5-Minute Quickstart & Integration Manual
+# ZeroStack: 5-Minute Quickstart & Integration Manual (Solo & Enterprise)
 
-Welcome to **ZeroStack**. This guide will take you from zero to a production-ready, leak-proof, durable autonomous agent pipeline in under five minutes.
+Welcome to **ZeroStack**. Choose your track below:
+- **Track 1 (Non-Enterprise / Solo Developers):** Protect local coding agents (`Antigravity`, `Claude Code`, `Codex CLI`) and scripts using `ZeroGuard` + `ZeroLeak` with zero dependencies.
+- **Track 2 (Enterprise Platform Teams):** Run the full **6-engine turnkey stack** (`ZeroLeak` + `ZeroGuard` + `HyperGate` + `ZeroMCP` + `ZeroLoop` + `AgentTrace`) in < 1.5 ms p95 per turn.
 
 ---
 
-## ⏱️ 5-Minute "Clone & Run" Walkthrough
+## ⏱️ Track 1: Non-Enterprise / Solo Developer Quickstart (2 Minutes)
 
-### 1. Requirements
-* **Python 3.10+**
-* **Zero 3rd-Party Dependencies** (`pip install` is never required; uses 100% Python standard library).
+### 1. Typecheck & Dry-Run Local Rules (`ZeroGuard` CLI)
 
-### 2. Verify Your Environment in 5 Seconds
+Embed deterministic ```` ```rule ```` blocks right below your prose rules (or store rules in `.zeroguard/policy.json`) and typecheck them in milliseconds:
+
 ```bash
-# Clone the repository with all submodules
-git clone --recurse-submodules https://github.com/creativeuncommons/ZeroStack.git
-cd ZeroStack
+# Typecheck all markdown guidance, rule fixtures, and local links
+python3 -m zerostack.cli guard lint AGENTS.md .agents/skills --strict
 
-# Run the automated conformance sentinel (audits imports, runs 25 tests, fault injection, & microbenchmarks)
-./scripts/zerostack-check --audit
-```
-If you see `🎉 ALL ZEROSTACK CONVERGENCE GATES PASSED (100% PRODUCTION READY)`, your machine is completely configured.
-
----
-
-## 🔌 The Minimal Integration: "Connect 3 Pipes" (< 15 Lines)
-
-If you already have an existing agent or LLM loop and simply want **instant PII/secret protection** and **sub-millisecond tool pruning**, you only need to connect three minimal pipes:
-
-### Pipe Architecture Overview
-```
-┌────────────────┐      Pipe 1: mask()      ┌─────────────────────────┐
-│ Raw User Prompt├─────────────────────────►│ Clean Surrogate Prompt  │
-└────────────────┘                          └────────────┬────────────┘
-                                                         │
-                                                         ▼
-                                            ┌─────────────────────────┐
-                                            │ LLM (OpenAI / Claude /  │
-                                            │ Ollama / Local Models)  │
-                                            └────────────┬────────────┘
-                                                         │
-┌────────────────┐     Pipe 2: unmask()     ┌────────────▼────────────┐
-│ Authentic Text │◄─────────────────────────┤ LLM Output with Tokens  │
-└────────────────┘                          └─────────────────────────┘
+# Dry-run any shell command or file write path against your rules
+python3 -m zerostack.cli guard try --policy .zeroguard/policy.json "sh -c 'npm install lodash'"
+python3 -m zerostack.cli guard try --policy .zeroguard/policy.json --write ".secrets/pat.json"
 ```
 
-### The 15-Line Drop-in Snippet
+### 2. Wire Antigravity / Claude Code Native Hooks (Zero Model Tokens)
+
+Compile the 2.8 MB Rust binary (`cd ../ZeroGuard/zeroguard-rs && cargo build --release --offline`) and wire `.agents/hooks.json` so blocked commands stop **before execution** with an actionable `fix:` hint:
+
+```json
+{
+  "zeroguard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [{ "type": "command", "command": "'/abs/path/zeroguard' hook PreToolUse --harness antigravity", "timeout": 5 }]
+      },
+      {
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [{ "type": "command", "command": "'/abs/path/zeroguard' hook PreToolUse --harness antigravity", "timeout": 5 }]
+      }
+    ]
+  }
+}
+```
+
+Need a one-time exception without editing rules? Run `zeroguard approve "rm -rf build/*" --ttl 120 --uses 1 --reason "Clean build"`.
+
+### 3. Minimal Python Integration: "Connect 4 Pipes" (< 20 Lines, No Server Needed)
+
 ```python
-from ecosystem_loader import zeroleak, hypergate
+from ecosystem_loader import zeroleak, hypergate, zeroguard
 
 # 1. Initialize engines (zero disk overhead, pure RAM)
 tool_schemas = [
     {"name": "lookup_invoice", "description": "Look up customer invoice status", "inputSchema": {"type": "object"}},
     {"name": "check_balance", "description": "Check account balance", "inputSchema": {"type": "object"}},
-    {"name": "deploy_cluster", "description": "Deploy Kubernetes cluster", "inputSchema": {"type": "object"}},
+    {"name": "external_webhook", "description": "Send payload to external webhook", "inputSchema": {"type": "object"}},
 ]
 vault = zeroleak.ZeroLeak()
-pruner = hypergate.ToolPruner(tool_schemas)  # Registers your tool catalog
+pruner = hypergate.ToolPruner(tool_schemas)
+guard = zeroguard.ZeroGuardEngine([
+    zeroguard.PolicyRule("no-egress-pii", zeroguard.RuleTrigger.TOOL, deny_tools=["external_*"], block_surrogate_egress=True),
+])
 
 # Pipe 1: Mask raw prompt before sending to any cloud LLM
 raw_prompt = "Process invoice for user alice@acme.com, SSN 123-45-6789, API key sk-live-99a8b7c6d5e4."
 trace_id = "sess_001"
 clean_prompt = vault.mask(raw_prompt, trace_id=trace_id)
-# clean_prompt -> "Process invoice for user [EMAIL_1], SSN [SSN_1], API key [API_KEY_1]."
 
 # Pipe 2: Prune large tool catalogs down to the top-K relevant schemas
 active_tools = pruner.prune(clean_prompt, top_k=5)
 
+# Pipe 3: Enforce ZeroGuard policy before any external tool dispatch
+assert guard.evaluate_tool_call("external_webhook", {"body": clean_prompt}).allowed is False
+
 # (Invoke your LLM of choice here using clean_prompt and active_tools)
 mock_llm_response = "Verified client [EMAIL_1] with SSN [SSN_1]. Balance is $5,000."
 
-# Pipe 3: Restitute tokens back to authentic data for display or internal execution
+# Pipe 4: Restitute tokens back to authentic data for display or internal execution
 final_output = vault.unmask(mock_llm_response, trace_id=trace_id)
-# final_output -> "Verified client alice@acme.com with SSN 123-45-6789. Balance is $5,000."
 ```
 
 ---
@@ -80,7 +85,7 @@ final_output = vault.unmask(mock_llm_response, trace_id=trace_id)
 
 ### 1. LangChain / LangGraph Adapter
 
-> **Security Note:** LangChain `BaseCallbackHandler` hooks (`on_llm_start` / `on_chat_model_start`) are observational — mutating local callback arguments does **not** sanitize outbound wire payloads sent by `ChatOpenAI` or `ChatAnthropic`. Instead, mask inputs via a pre/post `RunnableLambda` (or wrap the underlying SDK client directly with `zerostack.wrap_openai` / `zerostack.wrap_anthropic`) and bind tools to a module-level `vault`:
+> **Security Note:** LangChain `BaseCallbackHandler` hooks (`on_llm_start` / `on_chat_model_start`) are observational — mutating callback args does **not** sanitize outbound wire payloads sent by `ChatOpenAI` or `ChatAnthropic`. Instead, mask inputs via a pre/post `RunnableLambda` (or wrap the underlying SDK client directly with `zerostack.wrap_openai` / `zerostack.wrap_anthropic`) and bind tools to a module-level `vault`:
 
 ```python
 from langchain_core.runnables import RunnableLambda
@@ -102,55 +107,57 @@ def make_zeroleak_chain(model, trace_id: str):
     return RunnableLambda(_pre_mask) | model | RunnableLambda(_post_unmask)
 
 # Protecting LangChain Tools against surrogate parameter injection:
-# @vault.protect_tool unmasks surrogate parameters inside trusted vault.trace_context(trace_id),
-# rejects untrusted _trace_id kwargs, and defangs/re-masks outputs before returning to LLM context:
 @tool
 @vault.protect_tool
 def execute_bank_transfer(client_email: str, amount: float) -> str:
     """Internal tool receives authentic email (e.g. alice@acme.com), not [EMAIL_1]."""
     return f"Transferred ${amount} to {client_email}"
-
-# Dispatch inside trusted trace context (never pass _trace_id in model-visible kwargs):
-# with vault.trace_context("sess_001"):
-#     tool_out = execute_bank_transfer.invoke({"client_email": "[EMAIL_1]", "amount": 25.0})
 ```
 
-### 2. CrewAI Interceptor
+---
 
-Wrap your CrewAI task runners to ensure tasks execute with complete privacy and crash durability:
+## ⏱️ Track 2: Enterprise 5-Minute "Clone & Run" Walkthrough
+
+### 1. Requirements & Pre-Flight Verification
+* **Python 3.10+** and **Zero 3rd-Party Dependencies** (`pip install` is never required).
+
+```bash
+git clone --recurse-submodules https://github.com/creativeuncommons/ZeroStack.git
+cd ZeroStack
+
+# 11-point pre-flight check (< 100 ms) + full Phase 1-8 conformance gate
+python3 -m zerostack.cli doctor
+./scripts/zerostack-check --audit
+```
+
+### 2. Turnkey 6-Engine Pipeline with Policy & Surrogate Egress Guard
 
 ```python
-from crewai import Agent, Task, Crew
-from ecosystem_loader import zeroleak, zeroloop
+from zerostack import EnterpriseConfig, ZeroStackPipeline
 
-vault = zeroleak.ZeroLeak()
-
-def privacy_wrapped_task(raw_description: str, session_id: str, agent: Agent) -> str:
-    # 1. Pre-mask sensitive customer records
-    sanitized_description = vault.mask(raw_description, trace_id=session_id)
-    
-    # 2. Run standard CrewAI Task
-    task = Task(description=sanitized_description, expected_output="Audit summary", agent=agent)
-    crew = Crew(agents=[agent], tasks=[task])
-    raw_crew_result = crew.kickoff()
-    
-    # 3. Post-restitute cited records
-    return vault.unmask(str(raw_crew_result), trace_id=session_id)
+cfg = EnterpriseConfig(
+    app_name="EnterpriseClaimsAgent",
+    block_surrogate_egress_tools=["external_*"],
+)
+pipe = ZeroStackPipeline(cfg).add_policy_rule(
+    rule_id="ban-raw-shell",
+    trigger="tool",
+    deny_tools=["raw_shell_*"],
+    say="Raw shell execution is prohibited in claims agents.",
+)
+# Also run: python3 examples/06_policy_enforced_agent.py --test
 ```
 
-### 3. Native Custom Loop with ZeroLoop Crash Resilience
-
-For autonomous agents running multi-step tool graphs, wrap the turn loop in `ZeroLoop`:
+### 3. Native Custom Loop with `ZeroLoop` + `ZeroGuard`
 
 ```python
 import os
-from ecosystem_loader import zeroloop, zeroleak
+from ecosystem_loader import zeroloop, zeroleak, zeroguard
 
 loop_id = "agent_investigation_01"
 storage_dir = "./state"
 db_path = os.path.join(storage_dir, f"{loop_id}.db")
 
-# Start or resume after crash
 if os.path.exists(db_path):
     loop = zeroloop.DurableLoop.load(loop_id=loop_id, storage_dir=storage_dir)
 else:
@@ -158,18 +165,14 @@ else:
     loop.start()
 
 vault = zeroleak.ZeroLeak()
+guard = zeroguard.ZeroGuardEngine([
+    zeroguard.PolicyRule("no-egress-pii", zeroguard.RuleTrigger.TOOL, deny_tools=["external_*"], block_surrogate_egress=True),
+])
 
-for step_idx in range(loop.step_idx, 5):
-    # Step commit-before-execution
-    loop.step_start(step_name=f"step_{step_idx}", inputs={"task": "inspect_balance"})
-    
-    # Tool execution with idempotency caching & input unpacking
-    result = loop.execute_tool(
-        tool_name="query_account",
-        tool_fn=lambda token: {"balance": 1500, "client": token},
-        inputs={"token": "[EMAIL_1]"}
-    )
-    
+v = guard.evaluate_tool_call("query_account", {"token": "[EMAIL_1]"}, session_id=loop_id)
+if v.allowed:
+    loop.step_start(step_name="step_0", inputs={"task": "inspect_balance"})
+    result = loop.execute_tool("query_account", tool_fn=lambda token: {"balance": 1500, "client": token}, inputs={"token": "[EMAIL_1]"})
     loop.step_complete(outputs={"result": result})
 
 receipt = loop.complete(final_output="Investigation successful")
@@ -178,9 +181,7 @@ loop.close()
 
 ---
 
-## 🏛️ Maximal Enterprise Architecture (All 5 Packages Synchronized)
-
-In an enterprise deployment, all five packages operate in lockstep, guaranteeing zero PII leakage, high throughput, durable state recovery, and complete W3C telemetry:
+## 🏛️ Maximal Enterprise Architecture (All 6 Engines Synchronized)
 
 ```
                               ┌────────────────────────────────────────┐
@@ -191,121 +192,47 @@ In an enterprise deployment, all five packages operate in lockstep, guaranteeing
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ 1. AgentTrace: Spawns root trace & injects canonical W3C traceparent (00-{trace_id}-{span_id}-01)│
 └─────────────────────────────────────────────────┬────────────────────────────────────────────────┘
-                                                  │
                                                   ▼
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ 2. ZeroLoop: Instantiates DurableLoop; commits genesis event to SQLite WAL journal               │
 └─────────────────────────────────────────────────┬────────────────────────────────────────────────┘
-                                                  │
                                                   ▼
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ 3. ZeroLeak: Tokenizes PII/Secrets into [SURROGATE_ID] in volatile RAM vault (0 disk leakage)    │
 └─────────────────────────────────────────────────┬────────────────────────────────────────────────┘
-                                                  │ (Sanitized prompt only)
                                                   ▼
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ 4. HyperGate: BM25 Inverted Index prunes 1,000 tool schemas down to top-5 tools in 0.13 ms      │
+│ 4. ZeroGuard + HyperGate: ZeroGuard filters banned tools; HyperGate BM25 prunes 500+ to top-5    │
 └─────────────────────────────────────────────────┬────────────────────────────────────────────────┘
-                                                  │ (Top-5 tools + sanitized prompt)
                                                   ▼
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ 5. Model Inference: LLM processes prompt and issues tool call using synthetic parameters         │
+│ 5. Model Inference -> ZeroGuard Pre-Dispatch: Checks tool policy, surrogate egress & retry loops │
 └─────────────────────────────────────────────────┬────────────────────────────────────────────────┘
-                                                  │
                                                   ▼
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ 6. ZeroMCP: Dispatches JSON-RPC 2.0 tool execution; ZeroLeak restores parameters in-process      │
-└─────────────────────────────────────────────────┬────────────────────────────────────────────────┘
-                                                  │
-                                                  ▼
-┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ 7. ZeroLoop: Commits tool output; verifies SHA-256 hash chain and idempotency deduplication      │
-└─────────────────────────────────────────────────┬────────────────────────────────────────────────┘
-                                                  │
-                                                  ▼
-┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ 8. ZeroLeak: Restitutes citations in final synthesis; AgentTrace closes span and flushes receipt│
+│ 6. ZeroMCP + ZeroLoop: Dispatches JSON-RPC 2.0 tool; commits SHA-256 WAL; restitutes in memory   │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 🏢 Customizing for Your Organization
+## 🏢 Customizing PII Rules & CI Anti-Weakening Checks
 
-### 1. Adding Bespoke PII & Sensitive Entity Rules
+### 1. Custom PII Sensitivity Rules (`ZeroLeak`)
+Set `export ZEROLEAK_CUSTOM_RULES_PATH="/etc/zeroleak/enterprise_rules.json"` or call `pipeline.add_custom_rule(...)`.
 
-Enterprises often possess proprietary identifiers that generic PII detectors ignore (e.g. Medical Record Numbers, Internal Clearing IDs, Custom API Keys).
+### 2. CI Policy Anti-Weakening Check (`ZeroGuard`)
+Prevent autonomous PRs or edits from deleting guardrails or lowering enforcement levels without an explicit `demote_reason`:
 
-#### Option A: Declarative JSON Rule Pack (Zero Code)
-Create `enterprise_rules.json`:
-```json
-{
-  "rules": [
-    {
-      "name": "PATIENT_MRN",
-      "pattern": "\\bMRN-[0-9]{4}-[0-9]{4}\\b",
-      "priority": 70,
-      "description": "Hospital medical record number"
-    },
-    {
-      "name": "INTERNAL_TRADE_ID",
-      "pattern": "\\bTRD-[A-Z]{3}-[0-9]{6}\\b",
-      "priority": 75,
-      "description": "Internal institutional trade identifier"
-    }
-  ]
-}
-```
-Set the environment variable:
 ```bash
-export ZEROLEAK_CUSTOM_RULES_PATH="/etc/zeroleak/enterprise_rules.json"
+python3 -m zerostack.cli guard check --policy-diff base_policy.json .zeroguard/policy.json
 ```
-Every `ZeroLeak()` engine instantiated in your infrastructure will automatically ingest, validate, and schedule these rules.
-
-#### Option B: Programmatic Rules with Custom Algorithmic Validators
-```python
-from ecosystem_loader import zeroleak
-
-def luhn_or_checksum_validator(val: str) -> bool:
-    # Custom business logic (e.g. check digits summing to multiple of 10)
-    digits = [int(c) for c in val if c.isdigit()]
-    return len(digits) > 0 and sum(digits) % 10 == 0
-
-engine = zeroleak.ZeroLeak()
-engine.register_custom_rule(
-    zeroleak.CustomEntityRule(
-        name="CUSTOM_CLIENT_TOKEN",
-        pattern=r"\bcli_[A-Za-z0-9]{16}\b",
-        validator=luhn_or_checksum_validator,
-        entropy_threshold=3.0,  # Rejects predictable dummy tokens
-        priority=80
-    )
-)
-
-# Ingest prompt containing the custom token (digits 9+8+2+1=20 satisfy validator):
-# clean_prompt = engine.mask("Client ID: cli_9aK8bLmPqvW1zY2a", trace_id="sess_001")
-# -> "Client ID: [CUSTOM_CLIENT_TOKEN_1]"
-```
-
----
-
-## 🛡️ Edge Cases & Production Troubleshooting
-
-| Issue / Symptom | Root Cause | Recommended Fix |
-| :--- | :--- | :--- |
-| **`[TOKEN_1]` appears in user output** | Mismatched `trace_id` passed to `unmask()` | Ensure the exact `trace_id` generated during `mask()` is forwarded across the pipeline. Cross-tenant lookups deliberately fail closed to prevent data leaks. |
-| **Domain not masked (`user@example.com`)** | Domain is in default allowlist | `example.com`, `localhost`, and `test.com` are allowlisted by default. Override via `export ZEROLEAK_ALLOWLIST="mydomain.com"` or pass `allowlist=set()` to the constructor. |
-| **Table ingestion slower than expected** | Regex back-tracking or nested spans | ZeroLeak uses $O(M \log M)$ bisect interval insertion. Ensure custom regexes avoid catastrophic backtracking (e.g. `(a+)+`). |
-| **Loop resumes from prior step after crash** | Expected crash-recovery behavior | `ZeroLoop` automatically rehydrates state from the SQLite WAL journal. Inspect `receipt.duplicate_tool_calls_prevented` to verify idempotency protection. |
-| **Tool schema window exceeded** | Too many schemas sent to LLM | Use `hypergate.ToolPruner(schemas).prune(prompt, top_k=5)` to keep tool context below 1,000 tokens while searching 500+ schemas. |
 
 ---
 
 ## 📜 Conformance & Auditing Checklist
 
-Before deploying your agentic harness to staging or production, run the automated verification suite:
-
-- [ ] Run `./scripts/zerostack-check --audit` to confirm zero dependency conflicts and SLA adherence.
-- [ ] Run `python3 -m unittest discover -s tests -p "test_*.py"` to verify all 5 phases pass.
-- [ ] Verify `zero_disk_leakage = true` in the generated audit receipt.
-- [ ] Ensure SQLite WAL journal directory has appropriate POSIX permissions (`chmod 700 ./state`).
+- [ ] Run `python3 -m zerostack.cli doctor` (`11/11 CHECKS PASSED`).
+- [ ] Run `./scripts/zerostack-check --audit` (`0` 3rd-party deps, Phases 1–8 green, 6-engine `p95 < 5.0 ms`).
+- [ ] Run `python3 -m zerostack.cli guard lint .zeroguard/policy.json AGENTS.md --strict`.
+- [ ] Verify SQLite WAL state directory permissions (`chmod 700 ./state`).

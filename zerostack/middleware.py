@@ -243,7 +243,7 @@ def wrap_openai(client: Any, pipeline: Optional[ZeroStackPipeline] = None) -> An
                 masked_messages.append(m_copy)
             kwargs["messages"] = masked_messages
 
-            # 2. Prune tools if tools are provided
+            # 2. Prune tools via ZeroGuard policy + HyperGate BM25 if tools are provided
             if tools and last_user_query:
                 raw_tools = []
                 for t in tools:
@@ -263,6 +263,8 @@ def wrap_openai(client: Any, pipeline: Optional[ZeroStackPipeline] = None) -> An
                     t for t in tools
                     if t.get("function", {}).get("name") in pruned_names or t.get("name") in pruned_names
                 ]
+            elif tools and pipe.config.enable_policy_guard:
+                kwargs["tools"] = pipe.guard.filter_allowed_tools(tools)
 
             if sess.root_span is not None:
                 sess.root_span.set_attribute("privacy.entities_masked", sess.entities_masked)
@@ -335,10 +337,12 @@ def wrap_anthropic(client: Any, pipeline: Optional[ZeroStackPipeline] = None) ->
                 masked_messages.append(m_copy)
             kwargs["messages"] = masked_messages
 
-            # 2. Tool pruning
+            # 2. ZeroGuard filtering + BM25 Tool pruning
             if tools and last_query:
                 pruned = sess.prune_tools(last_query, tools, top_k=top_k)
                 kwargs["tools"] = pruned
+            elif tools and pipe.config.enable_policy_guard:
+                kwargs["tools"] = pipe.guard.filter_allowed_tools(tools)
 
             if sess.root_span is not None:
                 sess.root_span.set_attribute("privacy.entities_masked", sess.entities_masked)

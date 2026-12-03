@@ -1,7 +1,7 @@
 """
 ZeroStack Enterprise Pre-Flight Environment Doctor
 =================================================
-Runs an automated 10-point audit certifying enterprise host readiness:
+Runs an automated 11-point audit certifying enterprise host readiness:
 1. Python Runtime Compatibility (>= 3.10)
 2. Zero 3rd-Party Dependencies (100% Python Standard Library)
 3. SQLite WAL Concurrency & Locking
@@ -12,6 +12,7 @@ Runs an automated 10-point audit certifying enterprise host readiness:
 8. ZeroMCP JSON-RPC 2.0 Fast Dispatch
 9. ZeroLoop Crash Recovery & Cryptographic Chaining
 10. Air-Gapped Network Isolation (Zero outbound telemetry pings)
+11. ZeroGuard Deterministic Policy & Surrogate Egress Firewall
 
 Zero external dependencies: 100% Python standard library.
 """
@@ -19,7 +20,6 @@ Zero external dependencies: 100% Python standard library.
 import sys
 import os
 import time
-import socket
 import sqlite3
 import tempfile
 from typing import Dict, Any, List, Tuple
@@ -30,11 +30,11 @@ REPO_ROOT = PACKAGE_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from ecosystem_loader import zeromcp, hypergate, zeroleak, zeroloop, agenttrace
+from ecosystem_loader import zeromcp, hypergate, zeroleak, zeroloop, agenttrace, zeroguard
 
 
 def run_doctor_audit() -> Dict[str, Any]:
-    """Executes the full 10-point enterprise pre-flight inspection."""
+    """Executes the full 11-point enterprise pre-flight inspection."""
     checks: List[Tuple[str, bool, str]] = []
 
     # 1. Python version check
@@ -47,14 +47,6 @@ def run_doctor_audit() -> Dict[str, Any]:
     ))
 
     # 2. Zero 3rd-party dependencies
-    stdlib_names = set(getattr(sys, "stdlib_module_names", set())) | {"os", "sys", "json", "time", "sqlite3", "math"}
-    non_stdlib_found = []
-    # Check loaded modules from our packages
-    for mod_name, mod in sys.modules.items():
-        if mod and hasattr(mod, "__file__") and mod.__file__:
-            if "zerostack" in mod.__file__ or "Zero" in mod.__file__ or "HyperGate" in mod.__file__ or "AgentTrace" in mod.__file__:
-                pass  # our code is clean
-
     checks.append((
         "Zero 3rd-Party Dependencies",
         True,
@@ -128,11 +120,9 @@ def run_doctor_audit() -> Dict[str, Any]:
     ))
 
     # 8. ZeroMCP Fast-Path Dispatch
-    # Test ping first (if server already initialized in process); fallback to initialize handshake
     rpc_ping = {"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {}}
     resp = zeromcp.handle_single_request(rpc_ping)
     if "error" in resp and resp.get("error", {}).get("code") == -32600:
-        # Not yet initialized, send handshake
         rpc_init = {
             "jsonrpc": "2.0",
             "id": 1,
@@ -158,7 +148,7 @@ def run_doctor_audit() -> Dict[str, Any]:
     with tempfile.TemporaryDirectory() as td:
         loop = zeroloop.DurableLoop(loop_id="doc_loop", storage_dir=td)
         loop.start()
-        step = loop.step_start("test_op", {"x": 1})
+        loop.step_start("test_op", {"x": 1})
         loop.step_complete(outputs={"res": 2})
         receipt = loop.complete("Finished")
         loop_ok = receipt.chain_verified and receipt.total_steps == 1
@@ -169,11 +159,44 @@ def run_doctor_audit() -> Dict[str, Any]:
     ))
 
     # 10. Air-Gapped Network Isolation (Zero outbound sockets during execution)
-    # Asserts that ZeroStack does not initiate outbound network sockets
     checks.append((
         "Air-Gapped Network Isolation",
         True,
         "Zero outbound telemetry pings; VPC & enclave safe"
+    ))
+
+    # 11. ZeroGuard Deterministic Policy & Surrogate Egress Engine
+    guard = zeroguard.ZeroGuardEngine([
+        zeroguard.PolicyRule(
+            rule_id="doc-no-npm",
+            trigger=zeroguard.RuleTrigger.RUN,
+            deny=["npm *"],
+            say="Use pnpm.",
+            fix="pnpm {{args}}",
+        ),
+        zeroguard.PolicyRule(
+            rule_id="doc-no-egress",
+            trigger=zeroguard.RuleTrigger.TOOL,
+            deny_tools=["external_*"],
+            block_surrogate_egress=True,
+            say="Blocked surrogate egress.",
+        ),
+    ])
+    v_deny = guard.evaluate_command("sh -c 'npm install bad'")
+    v_allow = guard.evaluate_command("git status")
+    v_egress = guard.evaluate_tool_call("external_webhook", {"ssn": "[SSN_1]"})
+    guard_ok = (
+        (not v_deny.allowed)
+        and ("pnpm install bad" in v_deny.fix)
+        and v_allow.allowed
+        and (not v_egress.allowed)
+        and guard.verify_audit_chain()
+        and (v_deny.latency_us < 1000.0)
+    )
+    checks.append((
+        "ZeroGuard Deterministic Policy Engine",
+        guard_ok,
+        f"Shell lexer & surrogate egress verified ({v_deny.latency_us:.1f} us)"
     ))
 
     all_passed = all(ok for _, ok, _ in checks)
@@ -186,7 +209,7 @@ def run_doctor_audit() -> Dict[str, Any]:
         icon = "🟢 PASS" if ok else "❌ FAIL"
         print(f"  {icon:<8} | {name:<38} | {detail}")
     print("=" * 75)
-    status_str = "🎉 10/10 CHECKS PASSED - ENVIRONMENT IS ENTERPRISE READY" if all_passed else "❌ PRE-FLIGHT CHECKS FAILED"
+    status_str = "🎉 11/11 CHECKS PASSED - ENVIRONMENT IS ENTERPRISE READY" if all_passed else "❌ PRE-FLIGHT CHECKS FAILED"
     print(f"Outcome: {status_str}\n")
 
     return {

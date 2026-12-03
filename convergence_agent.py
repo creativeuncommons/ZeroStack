@@ -25,7 +25,7 @@ CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 if CURRENT_DIR not in sys.path:
     sys.path.insert(0, CURRENT_DIR)
 
-from ecosystem_loader import zeromcp, hypergate, zeroleak, zeroloop, agenttrace
+from ecosystem_loader import zeromcp, hypergate, zeroleak, zeroloop, agenttrace, zeroguard
 
 
 def generate_synthetic_tool_catalog(count: int = 520) -> List[Dict[str, Any]]:
@@ -294,6 +294,16 @@ class ConvergenceAgent:
         # Durable state
         self.loop: Optional[zeroloop.DurableLoop] = None
         self.vault = zeroleak.ZeroLeak(custom_rules=custom_rules) if custom_rules else zeroleak.default_engine
+        self.guard = zeroguard.ZeroGuardEngine([
+            zeroguard.PolicyRule(
+                rule_id="conv-no-surrogate-egress",
+                trigger=zeroguard.RuleTrigger.TOOL,
+                level=zeroguard.EnforcementLevel.ENFORCE,
+                deny_tools=["external_*"],
+                block_surrogate_egress=True,
+                say="Surrogate PII tokens cannot exit via external tools.",
+            )
+        ])
 
     def execute_mcp_tool_rpc(self, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -452,10 +462,16 @@ class ConvergenceAgent:
                     if target_tool not in pruned_names:
                         raise AssertionError(f"HyperGate Pruning Error: target tool '{target_tool}' omitted from pruned tools {pruned_names}")
 
-                    # 5. Tool Execution over Protocol (ZeroMCP) via ZeroLoop Idempotency Gate
+                    # 5. ZeroGuard Policy Check & Tool Execution over Protocol (ZeroMCP) via ZeroLoop Idempotency Gate
                     with self.tracer.span(f"mcp.{target_tool}", kind=agenttrace.SpanKind.TOOL) as tool_span:
                         tool_span.set_attribute("tool.name", target_tool)
-                        
+
+                        verdict = self.guard.evaluate_tool_call(target_tool, step["args"], session_id=self.loop_id)
+                        tool_span.set_attribute("policy.decision", verdict.decision.value)
+                        tool_span.set_attribute("policy.risk_score", verdict.risk_score)
+                        if not verdict.allowed:
+                            raise zeroguard.PolicyViolationError(verdict)
+
                         t0 = time.perf_counter()
                         tool_result = self.loop.execute_tool(
                             tool_name=target_tool,

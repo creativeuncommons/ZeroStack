@@ -13,3 +13,6 @@
 [submodule "packages/AgentTrace"]
 	path = packages/AgentTrace
 	url = https://github.com/creativeuncommons/AgentTrace.git
+[submodule "packages/ZeroGuard"]
+	path = packages/ZeroGuard
+	url = https://github.com/creativeuncommons/ZeroGuard.git

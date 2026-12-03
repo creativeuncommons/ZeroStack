@@ -1,12 +1,13 @@
 """
 ZeroStack Unified Module Loader
 ===============================
-Unified resolution and standalone import loader for all five core ZeroStack packages:
+Unified resolution and standalone import loader for all six core ZeroStack packages:
 - ZeroMCP: Fast-path Model Context Protocol server/client & RPC dispatch
 - HyperGate: Routing, BM25 tool pruning, semantic caching
 - ZeroLeak: Reversible in-memory de-identification vault for PII & tokens
 - ZeroLoop: Event-sourced durable execution state machine with atomic SQLite WAL
 - AgentTrace: W3C distributed tracing, trajectory telemetry, parent-child spans
+- ZeroGuard: Deterministic sub-millisecond policy firewall, skill linter & hook engine
 
 Zero 3rd-party dependencies: strictly Python standard library.
 """
@@ -30,6 +31,7 @@ PACKAGE_PATHS = [
         "zeroleak": STACK_DIR / "packages" / "ZeroLeak" / "zeroleak-py",
         "zeroloop": STACK_DIR / "packages" / "ZeroLoop" / "zeroloop-py",
         "agenttrace": STACK_DIR / "packages" / "AgentTrace" / "agenttrace-py",
+        "zeroguard": STACK_DIR / "packages" / "ZeroGuard" / "zeroguard-py",
     },
     # Candidate 1: dist_promoted (monorepo sibling directories)
     {
@@ -38,6 +40,7 @@ PACKAGE_PATHS = [
         "zeroleak": WORKSPACE_ROOT / "dist_promoted" / "ZeroLeak" / "zeroleak-py",
         "zeroloop": WORKSPACE_ROOT / "dist_promoted" / "ZeroLoop" / "zeroloop-py",
         "agenttrace": WORKSPACE_ROOT / "dist_promoted" / "AgentTrace" / "agenttrace-py",
+        "zeroguard": WORKSPACE_ROOT / "dist_promoted" / "ZeroGuard" / "zeroguard-py",
     },
     # Candidate 2: 0_Projects (in-tree monorepo projects)
     {
@@ -46,19 +49,20 @@ PACKAGE_PATHS = [
         "zeroleak": PROJECTS_DIR / "ZeroLeak" / "zeroleak-py",
         "zeroloop": PROJECTS_DIR / "ZeroLoop" / "zeroloop-py",
         "agenttrace": PROJECTS_DIR / "AgentTrace" / "agenttrace-py",
+        "zeroguard": PROJECTS_DIR / "ZeroGuard" / "zeroguard-py",
     }
 ]
 
 
 def load_zerostack() -> Dict[str, Any]:
     """
-    Imports and returns references to all five core modules.
-    Verifies that all 5 modules resolve cleanly with zero collisions.
+    Imports and returns references to all six core modules.
+    Verifies that all 6 modules resolve cleanly with zero collisions.
     """
     loaded_modules: Dict[str, Any] = {}
     missing = []
 
-    for name in ["zeromcp", "hypergate", "zeroleak", "zeroloop", "agenttrace"]:
+    for name in ["zeromcp", "hypergate", "zeroleak", "zeroloop", "agenttrace", "zeroguard"]:
         resolved_path = None
         for candidate_set in PACKAGE_PATHS:
             cand = candidate_set.get(name)
@@ -94,6 +98,7 @@ hypergate = _MODULES["hypergate"]
 zeroleak = _MODULES["zeroleak"]
 zeroloop = _MODULES["zeroloop"]
 agenttrace = _MODULES["agenttrace"]
+zeroguard = _MODULES["zeroguard"]
 
 # Backwards compatibility alias
 load_ecosystem = load_zerostack
@@ -106,4 +111,5 @@ __all__ = [
     "zeroleak",
     "zeroloop",
     "agenttrace",
+    "zeroguard",
 ]

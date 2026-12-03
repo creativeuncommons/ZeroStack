@@ -1,6 +1,6 @@
 # CreativeUnCommons Enterprise Adoption Architecture & Production Examples
 
-This directory provides five ready-to-run, end-to-end production architectures demonstrating how enterprises, financial institutions, and healthcare providers can deploy the CreativeUnCommons ecosystem as their **central infrastructure to support LLM inference and agentic workflows**.
+This directory provides six ready-to-run, end-to-end production architectures demonstrating how solo developers, enterprises, financial institutions, and healthcare providers can deploy the CreativeUnCommons ecosystem as their **central infrastructure for autonomous LLM agents**.
 
 ---
 
@@ -57,6 +57,7 @@ This directory provides five ready-to-run, end-to-end production architectures d
 | **`03_customer_support_crm.py`** | **CRM & Customer Service** | High-volume support desk with 200+ tools, BM25 tool pruning in < 0.1 ms, and ZeroLoop idempotency preventing double-refunds. | `python3 examples/03_customer_support_crm.py --test` |
 | **`04_rag_document_sanitizer.py`** | **Enterprise RAG / Vector Stores** | Pre-processing massive 500+ row tabular datasets (1,500 entities) in 17 ms; embedding-safe chunks with 0.1 ms citation unmasking. | `python3 examples/04_rag_document_sanitizer.py --test` |
 | **`05_financial_fraud_investigator.py`**| **Trading Compliance** | Multi-step market surveillance loop with proprietary Trade IDs (`TRD-XXX`), mid-loop crash injection, and deterministic WAL recovery. | `python3 examples/05_financial_fraud_investigator.py --test` |
+| **`06_policy_enforced_agent.py`** | **Solo & Enterprise Policy** | Deterministic shell/write guardrails (`sh -c` unwrapping), surrogate PII egress blocking, retry escalation, and W3C policy audit spans. | `python3 examples/06_policy_enforced_agent.py --test` |
 
 ---
 
@@ -79,6 +80,9 @@ python3 examples/04_rag_document_sanitizer.py
 
 # Example 5: Test Financial Surveillance with Crash Recovery
 python3 examples/05_financial_fraud_investigator.py
+
+# Example 6: Test Solo CLI Guardrails & Enterprise Surrogate Egress Policy
+python3 examples/06_policy_enforced_agent.py --test
 ```
 
 ---

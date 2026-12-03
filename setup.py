@@ -9,8 +9,8 @@ from setuptools import setup, find_packages
 
 setup(
     name="creativeuncommons-zerostack",
-    version="1.0.0",
-    description="Zero-Dependency Enterprise Agent Infrastructure: Sub-millisecond PII Firewall, BM25 Tool Pruning, MCP Server, Durable WAL Loops, and W3C Tracing.",
+    version="1.1.0",
+    description="Zero-Dependency Enterprise Agent Infrastructure: PII Firewall, Deterministic Policy Engine (ZeroGuard), BM25 Tool Pruning, MCP Server, Durable WAL Loops, and W3C Tracing.",
     long_description=open("README.md", encoding="utf-8").read() if os.path.exists("README.md") else "",
     long_description_content_type="text/markdown",
     author="CreativeUnCommons Engineering",

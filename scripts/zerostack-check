@@ -43,7 +43,7 @@ WORKSPACE_ROOT = PROJECTS_DIR.parent
 if str(SUITE_ROOT) not in sys.path:
     sys.path.insert(0, str(SUITE_ROOT))
 
-from ecosystem_loader import zeromcp, hypergate, zeroleak, zeroloop, agenttrace
+from ecosystem_loader import zeromcp, hypergate, zeroleak, zeroloop, agenttrace, zeroguard
 from convergence_agent import ConvergenceAgent
 from benchmarks.benchmark_ecosystem import run_benchmark_suite
 
@@ -53,7 +53,7 @@ STDLIB_MODULES = set(getattr(sys, "stdlib_module_names", set())) | {
     "contextlib", "unittest", "tempfile", "copy", "re", "threading", "pathlib",
     "collections", "math", "operator", "platform", "contextvars", "secrets",
     "inspect", "importlib", "urllib", "ast", "http", "socket", "select", "queue",
-    "hmac", "subprocess", "bisect"
+    "hmac", "subprocess", "bisect", "fnmatch", "shlex"
 }
 
 
@@ -65,6 +65,7 @@ def audit_zero_dependencies(verbose: bool = False) -> bool:
         ("zeroleak", zeroleak),
         ("zeroloop", zeroloop),
         ("agenttrace", agenttrace),
+        ("zeroguard", zeroguard),
     ]
 
     all_passed = True
@@ -106,7 +107,7 @@ def audit_zero_dependencies(verbose: bool = False) -> bool:
                 print(f"  ✅ {pkg_name:12}: 100% Python Standard Library (0 external dependencies)")
 
     if all_passed and not verbose:
-        print("  ✅ All 5 core packages verified: 100% Python Standard Library (Zero 3rd-party dependencies)")
+        print("  ✅ All 6 core packages verified: 100% Python Standard Library (Zero 3rd-party dependencies)")
     return all_passed
 
 
@@ -118,11 +119,11 @@ def run_unit_and_integration_suites(verbose: bool = False) -> bool:
         pattern="test_*.py"
     )
 
-    runner = unittest.TextTestRunner(verbosity=2 if verbose else 1)
+    runner = unittest.TextTestRunner(stream=sys.stdout, verbosity=2 if verbose else 1)
     res = runner.run(suite)
     
     if res.wasSuccessful():
-        print(f"  ✅ Ran {res.testsRun} tests across all phases (Phase 1 to Phase 6) with 0 errors / 0 failures.")
+        print(f"  ✅ Ran {res.testsRun} tests across all phases (Phase 1 to Phase 8) with 0 errors / 0 failures.")
         return True
     else:
         print(f"  ❌ Test suite failure: {len(res.failures)} failures, {len(res.errors)} errors.")
@@ -172,11 +173,11 @@ def run_contract_drift_sentinel(verbose: bool = False) -> bool:
     print("\n🔍 [4/5] Executing Cross-Package Contract Drift Audit...")
     loader = unittest.TestLoader()
     suite = loader.loadTestsFromName("tests.test_phase3_drift_detection.TestPhase3DriftDetection")
-    runner = unittest.TextTestRunner(verbosity=2 if verbose else 0)
+    runner = unittest.TextTestRunner(stream=sys.stdout, verbosity=2 if verbose else 0)
     res = runner.run(suite)
     
     if res.wasSuccessful():
-        print("  ✅ Zero API drift detected: MCP 2024-11-05 wire protocol, BM25 pruner, vault, WAL journal, and W3C traceparent match 100%.")
+        print("  ✅ Zero API drift detected: MCP 2024-11-05 wire protocol, BM25 pruner, vault, policy guard, WAL journal, and W3C traceparent match 100%.")
         return True
     else:
         print("  ❌ API drift or contract divergence detected!")

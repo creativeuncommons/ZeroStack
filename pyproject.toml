@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "creativeuncommons-zerostack"
-version = "1.0.0"
+version = "1.1.0"
 authors = [
     { name = "CreativeUnCommons Engineering", email = "oss@creativeuncommons.org" }
 ]
-description = "Zero-Dependency Enterprise Agent Infrastructure: Sub-millisecond PII Firewall, BM25 Tool Pruning, MCP Server, Durable WAL Loops, and W3C Tracing."
+description = "Zero-Dependency Enterprise Agent Infrastructure: PII Firewall, Deterministic Policy Engine (ZeroGuard), BM25 Tool Pruning, MCP Server, Durable WAL Loops, and W3C Tracing."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }

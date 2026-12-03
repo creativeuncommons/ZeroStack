@@ -21,7 +21,7 @@ SUITE_ROOT = TEST_DIR.parent
 if str(SUITE_ROOT) not in sys.path:
     sys.path.insert(0, str(SUITE_ROOT))
 
-from ecosystem_loader import zeromcp, hypergate, zeroleak, zeroloop, agenttrace
+from ecosystem_loader import zeromcp, hypergate, zeroleak, zeroloop, agenttrace, zeroguard
 
 
 class TestPhase3DriftDetection(unittest.TestCase):
@@ -165,6 +165,36 @@ class TestPhase3DriftDetection(unittest.TestCase):
         self.assertIn("TOOL", {k.name for k in agenttrace.SpanKind})
         self.assertIn("OK", {s.name for s in agenttrace.SpanStatus})
         self.assertIn("ERROR", {s.name for s in agenttrace.SpanStatus})
+
+    # --- 6. ZeroGuard Policy & Shell Lexer Contract Audit ---
+    def test_06_zeroguard_policy_and_lexer_contract(self):
+        """Audits ZeroGuard PolicyRule, ZeroGuardEngine signatures, and hook translation contract."""
+        eng_cls = zeroguard.ZeroGuardEngine
+        for method_name in (
+            "evaluate_command",
+            "evaluate_write",
+            "evaluate_tool_call",
+            "filter_allowed_tools",
+            "check_finish_freshness",
+            "approve",
+            "verify_audit_chain",
+        ):
+            self.assertTrue(hasattr(eng_cls, method_name), f"ZeroGuardEngine missing '{method_name}'")
+
+        rule = zeroguard.PolicyRule(
+            rule_id="drift-no-npm",
+            trigger=zeroguard.RuleTrigger.RUN,
+            level=zeroguard.EnforcementLevel.ENFORCE,
+            deny=["npm *"],
+            say="Use pnpm.",
+            fix="pnpm {{args}}",
+        )
+        eng = eng_cls([rule])
+        verdict = eng.evaluate_command("sh -c 'npm install pkg'")
+        self.assertFalse(verdict.allowed)
+        self.assertEqual(verdict.decision, zeroguard.PolicyDecision.DENY)
+        self.assertEqual(verdict.fix, "pnpm install pkg")
+        self.assertTrue(eng.verify_audit_chain())
 
 
 if __name__ == "__main__":
