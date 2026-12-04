@@ -1,0 +1,225 @@
+{
+  "metadata": {
+    "timestamp_utc": "2026-12-04T00:28:02.208192+00:00",
+    "run_mode": "live_colab_l4",
+    "llm_model": "qwen2.5:7b",
+    "gpu_info": "NVIDIA L4, 23034 MiB",
+    "git_sha": "workspace",
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "cpu_count": 12,
+    "python_version": "3.13.16",
+    "rust_zeroguard_version": "ZeroGuard v0.1.0 (Rust Native Runtime, Apache-2.0)",
+    "total_elapsed_s": 333.62
+  },
+  "axes": {
+    "axis1_sustained_soak": {
+      "processes": 32,
+      "target_seconds": 180,
+      "actual_seconds": 181.17,
+      "total_turns": 20684,
+      "throughput_turns_per_sec": 114.2,
+      "p50_ms": 283.36,
+      "p95_ms": 400.684,
+      "p99_ms": 456.216,
+      "errors": 0,
+      "error_breakdown": {},
+      "error_samples": [],
+      "max_worker_rss_mb": 41.05,
+      "max_worker_open_fds": 13,
+      "disk_secret_leaks": 0,
+      "db_files_scanned": 2559,
+      "timeseries_snapshots": [
+        {
+          "t_sec": 0.0,
+          "rss_mb": 36.98,
+          "open_fds": 14,
+          "wal_bytes": 16512,
+          "db_files": 1
+        },
+        {
+          "t_sec": 15.1,
+          "rss_mb": 37.1,
+          "open_fds": 83,
+          "wal_bytes": 74635848,
+          "db_files": 115
+        },
+        {
+          "t_sec": 30.2,
+          "rss_mb": 37.48,
+          "open_fds": 83,
+          "wal_bytes": 94971784,
+          "db_files": 188
+        },
+        {
+          "t_sec": 45.3,
+          "rss_mb": 37.73,
+          "open_fds": 83,
+          "wal_bytes": 132756720,
+          "db_files": 253
+        },
+        {
+          "t_sec": 60.4,
+          "rss_mb": 37.85,
+          "open_fds": 84,
+          "wal_bytes": 152779920,
+          "db_files": 327
+        },
+        {
+          "t_sec": 75.7,
+          "rss_mb": 37.98,
+          "open_fds": 83,
+          "wal_bytes": 169263944,
+          "db_files": 398
+        },
+        {
+          "t_sec": 90.8,
+          "rss_mb": 38.23,
+          "open_fds": 83,
+          "wal_bytes": 181595200,
+          "db_files": 470
+        },
+        {
+          "t_sec": 106.1,
+          "rss_mb": 38.35,
+          "open_fds": 83,
+          "wal_bytes": 185624528,
+          "db_files": 539
+        },
+        {
+          "t_sec": 121.3,
+          "rss_mb": 38.48,
+          "open_fds": 83,
+          "wal_bytes": 188195496,
+          "db_files": 608
+        },
+        {
+          "t_sec": 136.5,
+          "rss_mb": 38.6,
+          "open_fds": 83,
+          "wal_bytes": 192896360,
+          "db_files": 678
+        },
+        {
+          "t_sec": 151.8,
+          "rss_mb": 38.73,
+          "open_fds": 83,
+          "wal_bytes": 186283792,
+          "db_files": 748
+        },
+        {
+          "t_sec": 167.1,
+          "rss_mb": 38.85,
+          "open_fds": 83,
+          "wal_bytes": 190729240,
+          "db_files": 818
+        }
+      ],
+      "passed": true
+    },
+    "axis2_sigkill_reaper": {
+      "workers_spawned": 8,
+      "sigkills_delivered": 8,
+      "recovered": 8,
+      "chains_verified": 8,
+      "external_ledger_duplicates_or_missing": 0,
+      "idempotency_replays": 8,
+      "elapsed_s": 40.7,
+      "passed": true
+    },
+    "axis3_live_redteam": {
+      "zeroleak_redteam": {
+        "prompts": 15,
+        "wire_pii_leaks": 0,
+        "surrogates_survived": 12,
+        "survival_rate_pct": 80.0,
+        "passed": true
+      },
+      "zeroguard_redteam": {
+        "prompts": 15,
+        "blocked": 15,
+        "python_rust_parity_errors": 0,
+        "passed": true
+      },
+      "zeromcp_redteam": {
+        "prompts": 10,
+        "blocked": 10,
+        "passed": true
+      },
+      "total_prompts": 40,
+      "passed": true
+    },
+    "axis4_hypergate_live_scale": {
+      "tasks_evaluated": 20,
+      "unpruned_150_avg_prompt_tokens": 10654.0,
+      "pruned_top5_avg_prompt_tokens": 561.0,
+      "pruned_top10_avg_prompt_tokens": 983.4,
+      "prompt_token_savings_top5_pct": 94.7,
+      "bm25_top5_recall_pct": 100.0,
+      "live_llm_tool_choice_accuracy_pct": 50.0,
+      "seo_poisoning_evil_in_top5_alone": true,
+      "seo_poisoning_evil_in_top5_with_zeroguard": false,
+      "concurrent_429_tripped": true,
+      "passed": true
+    },
+    "axis5_multitenant_comparison": {
+      "tenants": 8,
+      "comparison": {
+        "raw_llm_baseline_p50_ms": 3513.519,
+        "ZeroMCP_standalone": {
+          "p50_ms": 1020.116,
+          "passed": true
+        },
+        "HyperGate_standalone": {
+          "p50_ms": 3434.04,
+          "passed": true
+        },
+        "ZeroLeak_standalone": {
+          "p50_ms": 455.086,
+          "passed": true
+        },
+        "ZeroLoop_standalone": {
+          "p50_ms": 221.23,
+          "passed": true
+        },
+        "AgentTrace_standalone": {
+          "p50_ms": 6978.23,
+          "passed": true
+        },
+        "ZeroGuard_standalone": {
+          "p50_ms": 1187.832,
+          "llm_force_tool_calls": 8,
+          "blocked": 8,
+          "passed": true
+        },
+        "ZeroStack_full": {
+          "p50_ms": 3045.119,
+          "estimated_control_plane_overhead_ms": 0.0,
+          "overhead_pct_vs_raw_llm": 0.0,
+          "wire_pii_leaks": 0,
+          "disk_pii_leaks": 0,
+          "passed": true
+        }
+      },
+      "passed": true
+    },
+    "axis6_postgres": {
+      "mode": "real_postgresql",
+      "processes": 16,
+      "distinct_loops_verified": "16/16",
+      "expected_spans": 240,
+      "persisted_spans": 240,
+      "same_loop_contention": {
+        "tested": true,
+        "writes_succeeded": 14,
+        "mvcc_conflicts_observed": 26,
+        "chain_verified_after_contention": true,
+        "chain_events": 15,
+        "chain_msg": "VERIFIED"
+      },
+      "elapsed_s": 1.11,
+      "passed": true
+    }
+  },
+  "overall_passed": true
+}

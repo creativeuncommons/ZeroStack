@@ -222,6 +222,33 @@ class TestPhase7TurnkeyZeroStackPackage(unittest.TestCase):
             self.assertFalse(v.allowed)
             self.assertIn("force-with-lease", v.fix)
 
+    def test_05_wrap_openai_unmasks_dict_shaped_responses(self):
+        import shutil
+        import tempfile
+        from zerostack import wrap_openai, ZeroStackPipeline
+
+        class _DictOpenAI:
+            class chat:
+                class completions:
+                    @staticmethod
+                    def create(**kwargs):
+                        txt = kwargs["messages"][0]["content"]
+                        return {"choices": [{"message": {"role": "assistant", "content": f"Echo: {txt}"}}]}
+
+        td = tempfile.mkdtemp(prefix="zs_dict_oa_")
+        try:
+            pipe = ZeroStackPipeline.create_enterprise(app_name="DictOpenAITest", storage_dir=td, trace_dir=td)
+            client = wrap_openai(_DictOpenAI(), pipeline=pipe)
+            resp = client.chat.completions.create(
+                zerostack_session_id="dict_resp_01",
+                model="gpt-4o-mini",
+                messages=[{"role": "user", "content": "SSN 661-42-8899"}],
+            )
+            pipe.close()
+            self.assertIn("661-42-8899", resp["choices"][0]["message"]["content"])
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

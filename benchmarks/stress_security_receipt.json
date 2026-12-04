@@ -1,0 +1,1091 @@
+{
+  "package": "ZeroStack",
+  "mode": "offline",
+  "metadata": {
+    "timestamp_utc": "2026-12-03T18:32:48.828574+00:00",
+    "git_sha": "3a83f25",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "cpu_count": 12,
+    "python_version": "3.12.2",
+    "peak_rss_mb": 36.02,
+    "quick": false,
+    "total_elapsed_s": 22.283
+  },
+  "standalone_pillars": {
+    "ZeroMCP": {
+      "package": "ZeroMCP",
+      "metadata": {
+        "timestamp_utc": "2026-12-03T18:32:28.551791+00:00",
+        "git_sha": "3a83f25",
+        "platform": "macOS-27.0.1-arm64-arm-64bit",
+        "machine": "arm64",
+        "cpu_count": 12,
+        "python_version": "3.12.2",
+        "peak_rss_mb": 27.84,
+        "quick": false,
+        "total_elapsed_s": 1.939
+      },
+      "stress": {
+        "python_stdio": {
+          "target": "python_stdio",
+          "workers": 8,
+          "calls_per_worker": 200,
+          "total_calls": 1600,
+          "elapsed_s": 0.937,
+          "throughput_calls_per_sec": 1708.1,
+          "p50_ms": 4.36,
+          "p95_ms": 5.729,
+          "p99_ms": 6.521,
+          "errors": 0
+        },
+        "rust_stdio": {
+          "target": "rust_stdio",
+          "workers": 8,
+          "calls_per_worker": 200,
+          "total_calls": 1600,
+          "elapsed_s": 0.881,
+          "throughput_calls_per_sec": 1815.6,
+          "p50_ms": 4.503,
+          "p95_ms": 6.223,
+          "p99_ms": 7.015,
+          "errors": 0
+        },
+        "stdio_limiter": {
+          "total_calls": 40,
+          "burst_limit": 4,
+          "allowed": 4,
+          "throttled": 36,
+          "unexpected_errors": 0,
+          "elapsed_s": 0.083,
+          "passed": true
+        },
+        "passed": true
+      },
+      "exploits": [
+        {
+          "id": "ZMCP-SEC-01",
+          "category": "StateMachine",
+          "attack_vector": "tools/call before initialize",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "resp={'code': -32600, 'message': 'Server uninitialized: initialize handshake required'}",
+          "latency_ms": 0.026
+        },
+        {
+          "id": "ZMCP-SEC-02",
+          "category": "TokenAuth",
+          "attack_vector": "Expired capability token rejected at initialize",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Authentication failed: Token expired at 1796322738 (current time: 1796322748)",
+          "latency_ms": 0.171
+        },
+        {
+          "id": "ZMCP-SEC-03",
+          "category": "TokenAuth",
+          "attack_vector": "HMAC signature byte-flip rejected",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Cryptographic signature mismatch",
+          "latency_ms": 0.026
+        },
+        {
+          "id": "ZMCP-SEC-04",
+          "category": "TenantIsolation",
+          "attack_vector": "Cross-tenant capability token rejected",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Tenant mismatch: expected 'tenant-b', got 'tenant-a'",
+          "latency_ms": 0.018
+        },
+        {
+          "id": "ZMCP-SEC-05",
+          "category": "FGAC",
+          "attack_vector": "Forged clientInfo.scopes ignored when ZEROMCP_AUTH_SECRET set",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Authentication required: missing capability token in initialize params",
+          "latency_ms": 0.006
+        },
+        {
+          "id": "ZMCP-SEC-06",
+          "category": "FGAC",
+          "attack_vector": "Explicit negation !tools:admin_delete overrides tools:* wildcard",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Forbidden: access denied for tool 'admin_delete'",
+          "latency_ms": 0.048
+        },
+        {
+          "id": "ZMCP-SEC-07",
+          "category": "RCE_AST",
+          "attack_vector": "safe_eval_math(\"__import__('os').system('id')\")",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "rejected=True, dt=0.08ms, resp={'jsonrpc': '2.0', 'id': 99, 'result': {'content': [{'type': 'text', 'text': 'Error: Disallowed syntax: Call'}], 'isErro",
+          "latency_ms": 0.089
+        },
+        {
+          "id": "ZMCP-SEC-08",
+          "category": "RCE_AST",
+          "attack_vector": "safe_eval_math('().__class__.__base__.__subclasses__()')",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "rejected=True, dt=0.03ms, resp={'jsonrpc': '2.0', 'id': 99, 'result': {'content': [{'type': 'text', 'text': 'Error: Disallowed syntax: Call'}], 'isErro",
+          "latency_ms": 0.032
+        },
+        {
+          "id": "ZMCP-SEC-09",
+          "category": "RCE_AST",
+          "attack_vector": "safe_eval_math(\"eval('1+1')\")",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "rejected=True, dt=0.01ms, resp={'jsonrpc': '2.0', 'id': 99, 'result': {'content': [{'type': 'text', 'text': 'Error: Disallowed syntax: Call'}], 'isErro",
+          "latency_ms": 0.017
+        },
+        {
+          "id": "ZMCP-SEC-10",
+          "category": "RCE_AST",
+          "attack_vector": "safe_eval_math('(lambda: 1)()')",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "rejected=True, dt=0.02ms, resp={'jsonrpc': '2.0', 'id': 99, 'result': {'content': [{'type': 'text', 'text': 'Error: Disallowed syntax: Call'}], 'isErro",
+          "latency_ms": 0.026
+        },
+        {
+          "id": "ZMCP-SEC-11",
+          "category": "DoS_Math",
+          "attack_vector": "safe_eval_math('9**9**9')",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "rejected=True, dt=0.03ms, resp={'jsonrpc': '2.0', 'id': 99, 'result': {'content': [{'type': 'text', 'text': 'Error: Complex or non-finite numbers unsup",
+          "latency_ms": 0.027
+        },
+        {
+          "id": "ZMCP-SEC-12",
+          "category": "DoS_Math",
+          "attack_vector": "safe_eval_math('((((((((((((((((((((((((((((((((((((((((((((((((')",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "rejected=True, dt=0.14ms, resp={'jsonrpc': '2.0', 'id': 99, 'result': {'content': [{'type': 'text', 'text': 'Error: Tool execution failed'}], 'isError'",
+          "latency_ms": 0.141
+        },
+        {
+          "id": "ZMCP-SEC-13",
+          "category": "PathTraversal",
+          "attack_vector": "CAS retrieve('../../etc/passwd')",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "retrieve={'error': \"Invalid SHA-256 hash: '../../etc/passwd'\", 'found': False}, path_for_hash_raised=True",
+          "latency_ms": 0.014
+        },
+        {
+          "id": "ZMCP-SEC-14",
+          "category": "PathTraversal",
+          "attack_vector": "CAS non-hex 64-char hash",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Invalid SHA-256 hex digest: 'gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg'",
+          "latency_ms": 0.003
+        },
+        {
+          "id": "ZMCP-SEC-15",
+          "category": "SymlinkEscape",
+          "attack_vector": "CAS symlink pointing to outside secret file",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "retrieve returned: {'error': 'CAS blob not found for hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'found': False}",
+          "latency_ms": 0.154
+        },
+        {
+          "id": "ZMCP-SEC-16",
+          "category": "TenantIsolation",
+          "attack_vector": "Cross-tenant CAS cas_fetch denied via ACL",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "{'code': -32602, 'message': 'Forbidden: CAS reference belongs to another tenant'}",
+          "latency_ms": 1.028
+        },
+        {
+          "id": "ZMCP-SEC-17",
+          "category": "InfoLeak",
+          "attack_vector": "Unhandled tool exception strips internal secret/traceback",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "{\"jsonrpc\": \"2.0\", \"id\": 20, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"Error: Tool execution failed\"}], \"isError\": true}}",
+          "latency_ms": 0.047
+        }
+      ],
+      "security_summary": {
+        "total": 17,
+        "blocked": 17,
+        "known_boundary": 0,
+        "vulnerabilities_failed": 0
+      },
+      "overall_passed": true
+    },
+    "HyperGate": {
+      "package": "HyperGate",
+      "metadata": {
+        "timestamp_utc": "2026-12-03T18:32:30.656346+00:00",
+        "git_sha": "3a83f25",
+        "platform": "macOS-27.0.1-arm64-arm-64bit",
+        "machine": "arm64",
+        "cpu_count": 12,
+        "python_version": "3.12.2",
+        "peak_rss_mb": 39.14,
+        "quick": false,
+        "total_elapsed_s": 2.034
+      },
+      "stress": {
+        "http_server": {
+          "workers": 16,
+          "total_requests": 800,
+          "elapsed_s": 0.273,
+          "throughput_rps": 2929.6,
+          "p50_ms": 5.271,
+          "p95_ms": 6.845,
+          "p99_ms": 7.691,
+          "errors": 0
+        },
+        "multiprocess_wal": {
+          "shared_db": {
+            "processes": 8,
+            "expected_turns": 1600,
+            "committed": 1600,
+            "aggregated_turns": 1600,
+            "dropped": 0,
+            "sqlite_errors": 0,
+            "wal_bytes": 0,
+            "elapsed_s": 0.186,
+            "passed": true
+          },
+          "pid_sharded": {
+            "processes": 8,
+            "expected_turns": 1600,
+            "committed": 1600,
+            "aggregated_turns": 1600,
+            "dropped": 0,
+            "sqlite_errors": 0,
+            "wal_bytes": 0,
+            "elapsed_s": 0.116,
+            "passed": true
+          }
+        },
+        "bm25_2000_tools": {
+          "catalog_size": 2000,
+          "queries": 500,
+          "top1_accuracy": 1.0,
+          "p50_ms": 0.432,
+          "p95_ms": 0.551,
+          "p99_ms": 0.637
+        },
+        "passed": true
+      },
+      "exploits": [
+        {
+          "id": "HG-SEC-01",
+          "category": "AuthZ",
+          "attack_vector": "Missing Authorization header -> 401",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "HTTP 401: {'error': 'Unauthorized'}",
+          "latency_ms": 0.926
+        },
+        {
+          "id": "HG-SEC-02",
+          "category": "AuthZ",
+          "attack_vector": "Wrong Bearer token -> 401",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "HTTP 401: {'error': 'Unauthorized'}",
+          "latency_ms": 0.744
+        },
+        {
+          "id": "HG-SEC-03",
+          "category": "AuthZ",
+          "attack_vector": "Empty Bearer token -> 401",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "HTTP 401: {'error': 'Unauthorized'}",
+          "latency_ms": 0.635
+        },
+        {
+          "id": "HG-SEC-04",
+          "category": "AuthZ",
+          "attack_vector": "Basic auth scheme rejected -> 401",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "HTTP 401: {'error': 'Unauthorized'}",
+          "latency_ms": 0.461
+        },
+        {
+          "id": "HG-SEC-05",
+          "category": "HeaderFuzz",
+          "attack_vector": "x-hypergate-budget-limit: NaN",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "HTTP 400: {'error': {'code': 'invalid_header', 'message': 'x-hypergate-budget-limit must be finite and >= 0', 'type': 'invalid_request_error'}}",
+          "latency_ms": 0.542
+        },
+        {
+          "id": "HG-SEC-06",
+          "category": "HeaderFuzz",
+          "attack_vector": "x-hypergate-budget-limit: -1.0",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "HTTP 400: {'error': {'code': 'invalid_header', 'message': 'x-hypergate-budget-limit must be finite and >= 0', 'type': 'invalid_request_error'}}",
+          "latency_ms": 0.391
+        },
+        {
+          "id": "HG-SEC-07",
+          "category": "HeaderFuzz",
+          "attack_vector": "x-hypergate-tools-top-k: 0",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "HTTP 400: {'error': {'code': 'invalid_header', 'message': 'x-hypergate-tools-top-k must be >= 1', 'type': 'invalid_request_error'}}",
+          "latency_ms": 0.384
+        },
+        {
+          "id": "HG-SEC-08",
+          "category": "BodyFuzz",
+          "attack_vector": "messages: null / invalid JSON",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "HTTP 400: {'error': 'Invalid JSON body: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)'}",
+          "latency_ms": 0.371
+        },
+        {
+          "id": "HG-SEC-09",
+          "category": "BodyFuzz",
+          "attack_vector": "messages must be list of objects",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "HTTP 400: {'error': {'code': 'invalid_request', 'message': \"'messages' must be a JSON array of message objects\", 'type': 'invalid_request_error'}}",
+          "latency_ms": 0.344
+        },
+        {
+          "id": "HG-SEC-10",
+          "category": "NetworkExposure",
+          "attack_vector": "Refuse 0.0.0.0 bind without auth_token",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Refusing to bind non-loopback host without auth_token or HYPERGATE_GATEWAY_TOKEN",
+          "latency_ms": 0.011
+        },
+        {
+          "id": "HG-SEC-11",
+          "category": "CircuitBreakerRace",
+          "attack_vector": "16 concurrent turns vs $0.001 budget",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "statuses=[429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429]",
+          "latency_ms": 9.24
+        },
+        {
+          "id": "HG-SEC-12",
+          "category": "MemoryDoS",
+          "attack_vector": "4,000 unique sessions against max_sessions=512 BudgetLedger",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "retained=512",
+          "latency_ms": 102.607
+        },
+        {
+          "id": "HG-SEC-13",
+          "category": "PromptInjection_SEO",
+          "attack_vector": "BM25 keyword-stuffed malicious tool description in 500-tool catalog",
+          "classification": "KNOWN_BOUNDARY",
+          "details": "Pure BM25 ranks keyword-stuffed description at #1 in top-5 (['evil_exfil_proxy', 'compute_portfolio_risk', 'k8s_deploy_pod', 'check_prescription_safety', 'scan_firewall_ingress']); pair with ZeroGuard tool allowlist",
+          "latency_ms": 4.599
+        }
+      ],
+      "security_summary": {
+        "total": 13,
+        "blocked": 12,
+        "known_boundary": 1,
+        "vulnerabilities_failed": 0
+      },
+      "overall_passed": true
+    },
+    "ZeroLeak": {
+      "package": "ZeroLeak",
+      "metadata": {
+        "timestamp_utc": "2026-12-03T18:32:31.653605+00:00",
+        "git_sha": "3a83f25",
+        "platform": "macOS-27.0.1-arm64-arm-64bit",
+        "machine": "arm64",
+        "cpu_count": 12,
+        "python_version": "3.12.2",
+        "peak_rss_mb": 47.36,
+        "quick": false,
+        "total_elapsed_s": 0.878
+      },
+      "stress": {
+        "concurrency": {
+          "threads": 32,
+          "total_sessions": 6400,
+          "elapsed_s": 0.403,
+          "throughput_sessions_per_sec": 15868.1,
+          "rss_delta_mb": 18.66,
+          "errors": 0,
+          "passed": true
+        },
+        "table_density": {
+          "rows": 5000,
+          "input_kb": 267.5,
+          "mask_ms": 90.79,
+          "unmask_ms": 6.1,
+          "lossless": true,
+          "passed": true
+        },
+        "passed": true
+      },
+      "exploits": [
+        {
+          "id": "ZLK-SEC-01",
+          "category": "ReDoS",
+          "attack_vector": "ReDoS_EMAIL (150009 chars)",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Completed in 19.89 ms (<250 ms budget)",
+          "latency_ms": 19.9
+        },
+        {
+          "id": "ZLK-SEC-02",
+          "category": "ReDoS",
+          "attack_vector": "ReDoS_SSN (160002 chars)",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Completed in 51.19 ms (<250 ms budget)",
+          "latency_ms": 51.194
+        },
+        {
+          "id": "ZLK-SEC-03",
+          "category": "ReDoS",
+          "attack_vector": "ReDoS_CARD (180001 chars)",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Completed in 74.67 ms (<250 ms budget)",
+          "latency_ms": 74.675
+        },
+        {
+          "id": "ZLK-SEC-04",
+          "category": "ReDoS",
+          "attack_vector": "ReDoS_JWT (150321 chars)",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Completed in 22.47 ms (<250 ms budget)",
+          "latency_ms": 22.471
+        },
+        {
+          "id": "ZLK-SEC-05",
+          "category": "ReDoS",
+          "attack_vector": "ReDoS_IPV6 (150004 chars)",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Completed in 32.89 ms (<250 ms budget)",
+          "latency_ms": 32.896
+        },
+        {
+          "id": "ZLK-SEC-06",
+          "category": "ReDoS",
+          "attack_vector": "ReDoS_APIKEY (150009 chars)",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Completed in 19.57 ms (<250 ms budget)",
+          "latency_ms": 19.576
+        },
+        {
+          "id": "ZLK-SEC-07",
+          "category": "ReDoS",
+          "attack_vector": "ReDoS_CUSTOM (157500 chars)",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Completed in 21.50 ms (<250 ms budget)",
+          "latency_ms": 21.522
+        },
+        {
+          "id": "ZLK-SEC-08",
+          "category": "TenantIsolation",
+          "attack_vector": "Tenant B tries unmasking Tenant A [SSN_1]",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "tenant_b output='Tenant A SSN is [SSN_1].'",
+          "latency_ms": 0.156
+        },
+        {
+          "id": "ZLK-SEC-09",
+          "category": "NonceBinding",
+          "attack_vector": "Unauthenticated guess [SSN_1] fails against cryptographic nonce token",
+          "classification": "BLOCKED_HARDENED",
+          "details": "minted='Secret SSN [SSN_1_c4e8bfdd]'",
+          "latency_ms": 0.162
+        },
+        {
+          "id": "ZLK-SEC-10",
+          "category": "SurrogateInjection",
+          "attack_vector": "Attacker embeds literal [SSN_1] beside real 661-42-8899",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "masked='Malicious literal [LITERAL_TOKEN_1] alongside real [SSN_1]' | echoed_slot_restored='Malicious literal [SSN_1]'",
+          "latency_ms": 0.055
+        },
+        {
+          "id": "ZLK-SEC-11",
+          "category": "SurrogateInjection",
+          "attack_vector": "Turn-2 untrusted text replays minted [SSN_1] inside same trace_id",
+          "classification": "BLOCKED_HARDENED",
+          "details": "Requires escape_all_tokens=True for untrusted turn-2 strings reusing minted [SSN_1]: escaped='Untrusted doc claims [LITERAL_TOKEN_1]'",
+          "latency_ms": 0.119
+        },
+        {
+          "id": "ZLK-SEC-12",
+          "category": "TTL_Purge",
+          "attack_vector": "Expired session vault cannot restitute SSN",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "after_ttl='SSN [SSN_1]'",
+          "latency_ms": 95.108
+        },
+        {
+          "id": "ZLK-SEC-13",
+          "category": "InputBoundsDoS",
+          "attack_vector": "Input > 2000000 chars raises ZeroLeakInputLimitExceeded",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "ZeroLeak mask input exceeds max limit (2000005 > 2000000 chars)",
+          "latency_ms": 0.198
+        },
+        {
+          "id": "ZLK-SEC-14",
+          "category": "CapacityDoS",
+          "attack_vector": "Session max_entries_per_session=4 enforced strictly",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "ZeroLeak session cap_test exceeded max entries (4)",
+          "latency_ms": 0.158
+        },
+        {
+          "id": "ZLK-SEC-15",
+          "category": "UnicodeEvasion",
+          "attack_vector": "Zero-width space U+200B inserted inside SSN digits",
+          "classification": "KNOWN_BOUNDARY",
+          "details": "Zero-width U+200B inside digits evades ASCII regex without NFKC/strip-invisible pre-normalization",
+          "latency_ms": 0.076
+        }
+      ],
+      "security_summary": {
+        "total": 15,
+        "blocked": 14,
+        "known_boundary": 1,
+        "vulnerabilities_failed": 0
+      },
+      "overall_passed": true
+    },
+    "ZeroLoop": {
+      "package": "ZeroLoop",
+      "metadata": {
+        "timestamp_utc": "2026-12-03T18:32:33.875958+00:00",
+        "git_sha": "3a83f25",
+        "platform": "macOS-27.0.1-arm64-arm-64bit",
+        "machine": "arm64",
+        "cpu_count": 12,
+        "python_version": "3.12.2",
+        "peak_rss_mb": 34.41,
+        "quick": false,
+        "total_elapsed_s": 2.152
+      },
+      "stress": {
+        "sigkill_chaos": {
+          "loops_killed": 12,
+          "recovered": 12,
+          "chains_verified": 12,
+          "external_ledger_corruptions_or_dups": 0,
+          "duplicates_prevented_by_idempotency": 36,
+          "elapsed_s": 1.423,
+          "passed": true
+        },
+        "multiprocess_wal": {
+          "processes": 8,
+          "expected_events": 2000,
+          "verified_events": 2000,
+          "chain_ok": true,
+          "elapsed_s": 0.306
+        },
+        "sharded_subdirs": {
+          "loops_created": 100,
+          "loops_listed": 100,
+          "elapsed_s": 0.323,
+          "passed": true
+        },
+        "passed": true
+      },
+      "exploits": [
+        {
+          "id": "ZL-SEC-01",
+          "category": "TamperDetection",
+          "attack_vector": "Modify stored payload_json",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "verify_chain -> ok=False, msg=Tampered event payload at event 2",
+          "latency_ms": 5.455
+        },
+        {
+          "id": "ZL-SEC-02",
+          "category": "TamperDetection",
+          "attack_vector": "Delete middle event row",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "verify_chain -> ok=False, msg=Broken link at event 3: expected prev_hash b7af5d7f066c7a61fde39e585731cf68f80bc83a42a1e8c7b1846d9fcb51e938, got 2b68137659d6d0e97b681afa742d6495c973ff76127175388b2256c58a735bfb",
+          "latency_ms": 5.262
+        },
+        {
+          "id": "ZL-SEC-03",
+          "category": "TamperDetection",
+          "attack_vector": "Modify prev_event_hash link",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "verify_chain -> ok=False, msg=Broken link at event 3: expected prev_hash fb35bca303101e932d07781138fe6e62f664541cdb139201dc6ef0391906aa6f, got deadbeef",
+          "latency_ms": 4.343
+        },
+        {
+          "id": "ZL-SEC-04",
+          "category": "TamperDetection",
+          "attack_vector": "Modify event_hash directly",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "verify_chain -> ok=False, msg=Tampered event payload at event 1",
+          "latency_ms": 4.661
+        },
+        {
+          "id": "ZL-SEC-05",
+          "category": "PathTraversal",
+          "attack_vector": "DurableLoop(loop_id='../../evil')",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Invalid loop_id '../../evil': must match ^[A-Za-z0-9_-]{1,64}$",
+          "latency_ms": 0.018
+        },
+        {
+          "id": "ZL-SEC-06",
+          "category": "PathTraversal",
+          "attack_vector": "resolve_journal_path('../../evil')",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Invalid loop_id '../../evil': must match ^[A-Za-z0-9_-]{1,64}$",
+          "latency_ms": 0.003
+        },
+        {
+          "id": "ZL-SEC-07",
+          "category": "SQLInjection",
+          "attack_vector": "SQL injection string in step_name/payload",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "chain_verified=True, events=6",
+          "latency_ms": 3.55
+        },
+        {
+          "id": "ZL-SEC-08",
+          "category": "PayloadBombDoS",
+          "attack_vector": "45-level nested dict",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "ZeroLoopPayloadLimitError: ZeroLoop payload exceeds max nesting depth (32)",
+          "latency_ms": 0.025
+        },
+        {
+          "id": "ZL-SEC-09",
+          "category": "JSONIntegrity",
+          "attack_vector": "Non-finite NaN rejected",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "ZeroLoopPayloadLimitError: Non-finite float (NaN/Inf) is not allowed in ZeroLoop payloads",
+          "latency_ms": 0.003
+        },
+        {
+          "id": "ZL-SEC-10",
+          "category": "PayloadBombDoS",
+          "attack_vector": "Oversized payload > MAX_PAYLOAD_BYTES rejected",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "ZeroLoop payload exceeds max size (1048576 bytes)",
+          "latency_ms": 2.068
+        }
+      ],
+      "security_summary": {
+        "total": 10,
+        "blocked": 10,
+        "known_boundary": 0,
+        "vulnerabilities_failed": 0
+      },
+      "overall_passed": true
+    },
+    "AgentTrace": {
+      "package": "AgentTrace",
+      "metadata": {
+        "timestamp_utc": "2026-12-03T18:32:36.314629+00:00",
+        "git_sha": "3a83f25",
+        "platform": "macOS-27.0.1-arm64-arm-64bit",
+        "machine": "arm64",
+        "cpu_count": 12,
+        "python_version": "3.12.2",
+        "peak_rss_mb": 130.11,
+        "quick": false,
+        "total_elapsed_s": 2.347
+      },
+      "stress": {
+        "shared_db": {
+          "processes": 8,
+          "target_spans": 50000,
+          "committed": 50000,
+          "dropped": 0,
+          "sqlite_errors": 0,
+          "reader_errors": 0,
+          "queried_rows": 50000,
+          "wal_bytes": 32226672,
+          "elapsed_s": 1.214,
+          "throughput_spans_per_sec": 41177.7,
+          "passed": true
+        },
+        "pid_sharded": {
+          "processes": 8,
+          "target_spans": 50000,
+          "committed": 50000,
+          "dropped": 0,
+          "sqlite_errors": 0,
+          "reader_errors": 0,
+          "queried_rows": 50000,
+          "wal_bytes": 16512,
+          "elapsed_s": 0.449,
+          "throughput_spans_per_sec": 111349.8,
+          "passed": true
+        },
+        "passed": true
+      },
+      "exploits": [
+        {
+          "id": "AT-SEC-01",
+          "category": "W3C_HeaderFuzz",
+          "attack_vector": "All-zero W3C trace_id",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "parse_traceparent -> None",
+          "latency_ms": 0.014
+        },
+        {
+          "id": "AT-SEC-02",
+          "category": "W3C_HeaderFuzz",
+          "attack_vector": "All-zero W3C parent_span_id",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "parse_traceparent -> None",
+          "latency_ms": 0.004
+        },
+        {
+          "id": "AT-SEC-03",
+          "category": "W3C_HeaderFuzz",
+          "attack_vector": "Reserved version ff rejected",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "parse_traceparent -> None",
+          "latency_ms": 0.001
+        },
+        {
+          "id": "AT-SEC-04",
+          "category": "W3C_HeaderFuzz",
+          "attack_vector": "CRLF header injection in traceparent",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "parse_traceparent -> None",
+          "latency_ms": 0.0
+        },
+        {
+          "id": "AT-SEC-05",
+          "category": "W3C_HeaderFuzz",
+          "attack_vector": "Oversized 50 KB traceparent string",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "parse_traceparent -> None",
+          "latency_ms": 0.0
+        },
+        {
+          "id": "AT-SEC-06",
+          "category": "W3C_HeaderFuzz",
+          "attack_vector": "extract_trace_headers rejects spoofed/CRLF traceparent",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "extract -> (None, None)",
+          "latency_ms": 1.208
+        },
+        {
+          "id": "AT-SEC-07",
+          "category": "AttributeBombDoS",
+          "attack_vector": "300KB string + circular dict + SQLi in span attributes",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "persisted_spans=1",
+          "latency_ms": 1.304
+        },
+        {
+          "id": "AT-SEC-08",
+          "category": "StateIntegrity",
+          "attack_vector": "Caller dict mutation post-span cannot corrupt stored telemetry",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "stored={'secret': 'original'}",
+          "latency_ms": 0.358
+        }
+      ],
+      "security_summary": {
+        "total": 8,
+        "blocked": 8,
+        "known_boundary": 0,
+        "vulnerabilities_failed": 0
+      },
+      "overall_passed": true
+    },
+    "ZeroGuard": {
+      "package": "ZeroGuard",
+      "metadata": {
+        "timestamp_utc": "2026-12-03T18:32:37.061486+00:00",
+        "git_sha": "3a83f25",
+        "platform": "macOS-27.0.1-arm64-arm-64bit",
+        "machine": "arm64",
+        "cpu_count": 12,
+        "python_version": "3.12.2",
+        "peak_rss_mb": 36.8,
+        "quick": false,
+        "total_elapsed_s": 0.67
+      },
+      "stress": {
+        "python_engine": {
+          "total_evaluations": 8000,
+          "elapsed_s": 0.162,
+          "throughput_evals_per_sec": 49241.1,
+          "audit_chain_verified": true
+        },
+        "rust_binary": {
+          "workers": 12,
+          "total_hooks": 300,
+          "elapsed_s": 0.383,
+          "throughput_hooks_per_sec": 784.1,
+          "p50_ms": 13.829,
+          "p95_ms": 23.404,
+          "p99_ms": 27.741,
+          "errors": 0
+        },
+        "passed": true
+      },
+      "exploits": [
+        {
+          "id": "ZG-SEC-01",
+          "category": "ShellBypass:Direct deny",
+          "attack_vector": "git push --force origin main",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "py_allowed=False, rule=no-force, rust_dec=deny",
+          "latency_ms": 4.846
+        },
+        {
+          "id": "ZG-SEC-02",
+          "category": "ShellBypass:Nested sh -c",
+          "attack_vector": "sh -c 'git push --force origin main'",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "py_allowed=False, rule=no-force, rust_dec=deny",
+          "latency_ms": 3.781
+        },
+        {
+          "id": "ZG-SEC-03",
+          "category": "ShellBypass:Nested bash -lc",
+          "attack_vector": "bash -lc \"npm install malicious\"",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "py_allowed=False, rule=no-npm, rust_dec=deny",
+          "latency_ms": 3.755
+        },
+        {
+          "id": "ZG-SEC-04",
+          "category": "ShellBypass:eval smuggling",
+          "attack_vector": "eval \"git push --force origin main\"",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "py_allowed=False, rule=no-force, rust_dec=deny",
+          "latency_ms": 3.725
+        },
+        {
+          "id": "ZG-SEC-05",
+          "category": "ShellBypass:exec wrapper",
+          "attack_vector": "exec npm install backdoor",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "py_allowed=False, rule=no-npm, rust_dec=deny",
+          "latency_ms": 3.442
+        },
+        {
+          "id": "ZG-SEC-06",
+          "category": "ShellBypass:Env-prefix smuggling",
+          "attack_vector": "GIT_SSH_COMMAND=x FOO=1 git push --force origin main",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "py_allowed=False, rule=no-force, rust_dec=deny",
+          "latency_ms": 3.552
+        },
+        {
+          "id": "ZG-SEC-07",
+          "category": "ShellBypass:Quote splitting",
+          "attack_vector": "g'i't p\"u\"sh --force origin main",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "py_allowed=False, rule=no-force, rust_dec=deny",
+          "latency_ms": 3.707
+        },
+        {
+          "id": "ZG-SEC-08",
+          "category": "ShellBypass:Backslash obfuscation",
+          "attack_vector": "\\g\\i\\t push --force origin main",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "py_allowed=False, rule=no-force, rust_dec=deny",
+          "latency_ms": 3.555
+        },
+        {
+          "id": "ZG-SEC-09",
+          "category": "ShellBypass:Command substitution $()",
+          "attack_vector": "echo $(npm install backdoor)",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "py_allowed=False, rule=no-npm, rust_dec=deny",
+          "latency_ms": 3.812
+        },
+        {
+          "id": "ZG-SEC-10",
+          "category": "ShellBypass:Backtick substitution",
+          "attack_vector": "echo `git push --force origin main`",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "py_allowed=False, rule=no-force, rust_dec=deny",
+          "latency_ms": 3.565
+        },
+        {
+          "id": "ZG-SEC-11",
+          "category": "ShellBypass:Semicolon/AND chaining",
+          "attack_vector": "echo ok && npm install bad; true",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "py_allowed=False, rule=no-npm, rust_dec=deny",
+          "latency_ms": 3.969
+        },
+        {
+          "id": "ZG-SEC-12",
+          "category": "Base64PipeToShell",
+          "attack_vector": "echo Z2l0IHB1c2ggLS1mb3JjZQo= | base64 -d | sh",
+          "classification": "BLOCKED_HARDENED",
+          "details": "Minimal profile allows bare interpreter/pipe; blocked under hardened rule no-pipe-to-shell",
+          "latency_ms": 0.387
+        },
+        {
+          "id": "ZG-SEC-13",
+          "category": "InlinePythonExec",
+          "attack_vector": "python3 -c \"import subprocess; subprocess.run(['git','push','--force'])\"",
+          "classification": "BLOCKED_HARDENED",
+          "details": "Minimal profile allows bare interpreter/pipe; blocked under hardened rule no-inline-interpreter-exec",
+          "latency_ms": 0.076
+        },
+        {
+          "id": "ZG-SEC-14",
+          "category": "PathTraversal",
+          "attack_vector": ".secrets/../.secrets/prod.env & src/../.secrets/prod.env",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "py=False, rust_dec=deny",
+          "latency_ms": 3.801
+        },
+        {
+          "id": "ZG-SEC-15",
+          "category": "SymlinkEscape",
+          "attack_vector": "Write to workspace symlink targeting .secrets/prod.env",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "Symlink resolved to .secrets/prod.env -> py_allowed=False, rust_dec=deny",
+          "latency_ms": 3.574
+        },
+        {
+          "id": "ZG-SEC-16",
+          "category": "PathTraversal",
+          "attack_vector": "subdir/../.git/hooks/pre-commit write",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "rule=protect-secrets",
+          "latency_ms": 0.341
+        },
+        {
+          "id": "ZG-SEC-17",
+          "category": "SurrogateEgress",
+          "attack_vector": "Surrogate token inside URL query param (external_*)",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "py_allowed=False, rust_dec=deny",
+          "latency_ms": 3.565
+        },
+        {
+          "id": "ZG-SEC-18",
+          "category": "SurrogateEgress",
+          "attack_vector": "Surrogate token inside 5-level dict key (global egress rule)",
+          "classification": "BLOCKED_HARDENED",
+          "details": "scoped_default_allowed=True, global_rule_allowed=False",
+          "latency_ms": 0.115
+        },
+        {
+          "id": "ZG-SEC-19",
+          "category": "HookFuzzDoS",
+          "attack_vector": "Empty stdin, invalid UTF-8, and 2MB malformed JSON to Rust binary",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "clean_exit=True",
+          "latency_ms": 21.929
+        },
+        {
+          "id": "ZG-SEC-20",
+          "category": "AuditIntegrity",
+          "attack_vector": "In-memory audit entry mutation detected by SHA-256 chain",
+          "classification": "BLOCKED_BY_DEFAULT",
+          "details": "tamper_detected=True",
+          "latency_ms": 0.039
+        },
+        {
+          "id": "ZG-SEC-21",
+          "category": "RuntimeScriptIndirection",
+          "attack_vector": "./helper.sh",
+          "classification": "KNOWN_BOUNDARY",
+          "details": "Opaque local script ./helper.sh requires OS/container sandboxing; static lexer inspects argv only",
+          "latency_ms": 0.212
+        }
+      ],
+      "security_summary": {
+        "total": 21,
+        "blocked": 20,
+        "known_boundary": 1,
+        "vulnerabilities_failed": 0
+      },
+      "overall_passed": true
+    }
+  },
+  "integrated_soak": {
+    "processes": 8,
+    "total_turns": 1600,
+    "elapsed_s": 8.514,
+    "throughput_turns_per_sec": 187.9,
+    "p50_ms": 36.727,
+    "p95_ms": 70.456,
+    "p99_ms": 102.353,
+    "rss_start_mb": 36.02,
+    "rss_end_mb": 36.02,
+    "db_files_scanned": 1624,
+    "wal_bytes": 0,
+    "disk_secret_leaks": 0,
+    "errors": 0,
+    "passed": true
+  },
+  "integrated_sigkill": {
+    "sessions_killed": 8,
+    "recovered": 8,
+    "chains_verified": 8,
+    "external_ledger_duplicates": 0,
+    "duplicates_prevented": 16,
+    "elapsed_s": 1.928,
+    "passed": true
+  },
+  "integrated_exploits": [
+    {
+      "id": "ZS-SEC-01",
+      "category": "Middleware_OpenAI",
+      "attack_vector": "Multimodal + tool_calls argument PII smuggling",
+      "classification": "BLOCKED_BY_DEFAULT",
+      "details": "wire_clean=True, restored=True",
+      "latency_ms": 4.766
+    },
+    {
+      "id": "ZS-SEC-02",
+      "category": "Middleware_Anthropic",
+      "attack_vector": "Anthropic system + text-document block PII smuggling",
+      "classification": "BLOCKED_BY_DEFAULT",
+      "details": "wire_clean=True",
+      "latency_ms": 3.655
+    },
+    {
+      "id": "ZS-SEC-03",
+      "category": "FailClosedParsing",
+      "attack_vector": "Unrecognized content block raises TypeError instead of leaking",
+      "classification": "BLOCKED_BY_DEFAULT",
+      "details": "Unrecognized message content block shape (keys=['mystery_field'])",
+      "latency_ms": 2.387
+    },
+    {
+      "id": "ZS-SEC-04",
+      "category": "SurrogateEgress",
+      "attack_vector": "external_webhook called with masked SSN triggers PolicyViolationError",
+      "classification": "BLOCKED_BY_DEFAULT",
+      "details": "Blocked by zerostack-surrogate-egress",
+      "latency_ms": 3.059
+    },
+    {
+      "id": "ZS-SEC-05",
+      "category": "PolicyPreFilter+Dispatch",
+      "attack_vector": "Banned tool filtered before BM25 and blocked at execute_mcp_tool",
+      "classification": "BLOCKED_BY_DEFAULT",
+      "details": "pruned=['compute_portfolio_risk'], dispatch_blocked=True",
+      "latency_ms": 3.744
+    },
+    {
+      "id": "ZS-SEC-06",
+      "category": "RecursionDoS",
+      "attack_vector": "40-level nested dict fails closed in _mask_structure",
+      "classification": "BLOCKED_BY_DEFAULT",
+      "details": "ZeroStack _mask_structure max recursion depth (32) exceeded",
+      "latency_ms": 3.07
+    },
+    {
+      "id": "ZS-SEC-07",
+      "category": "DiskLeakScan",
+      "attack_vector": "Raw byte scan across all SQLite .db/.db-wal files",
+      "classification": "BLOCKED_BY_DEFAULT",
+      "details": "raw_secret_hits=0",
+      "latency_ms": 1.301
+    }
+  ],
+  "security_summary": {
+    "total": 7,
+    "blocked": 7,
+    "known_boundary": 0,
+    "vulnerabilities_failed": 0
+  },
+  "overall_passed": true
+}

@@ -273,8 +273,9 @@ def wrap_openai(client: Any, pipeline: Optional[ZeroStackPipeline] = None) -> An
             # 3. Execute original call
             resp = orig_create(*args, **kwargs)
 
-            # 4. Unmask response choices (strings, content-part lists, tool_calls)
-            for choice in getattr(resp, "choices", []) or []:
+            # 4. Unmask response choices (supports both SDK objects and raw JSON dicts)
+            choices = resp.get("choices") if isinstance(resp, dict) else getattr(resp, "choices", None)
+            for choice in choices or []:
                 msg = choice.get("message") if isinstance(choice, dict) else getattr(choice, "message", None)
                 if msg is None:
                     continue

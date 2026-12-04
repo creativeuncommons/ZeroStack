@@ -132,6 +132,37 @@ ZeroStack/
 
 ---
 
+## 🛡️ Reproducible Stress, SIGKILL Chaos & Security Verification
+
+### Offline Infrastructure & Security Audit (`macOS arm64` & `Linux x86_64`)
+Verified across all 6 standalone pillars plus integrated multi-process soak, OS `SIGKILL` recovery, raw `.db`/`.db-wal` byte scans, and cross-pillar middleware/egress exploits; see [STRESS_AND_SECURITY_REPORT.md](benchmarks/STRESS_AND_SECURITY_REPORT.md) and [stress_security_receipt.json](benchmarks/stress_security_receipt.json) (and per-pillar `LINUX_X86_64_STRESS_REPORT.md` / `linux_x86_64_receipt.json` reports under `packages/*`).
+
+```bash
+# Offline infrastructure torture, SIGKILL chaos & security exploit matrix (all 7 repos)
+python3 benchmarks/real_stress_and_security.py --mode offline
+```
+
+### Live 6-Axis Intensified Gauntlet (`Linux x86_64`, `NVIDIA L4`, `qwen2.5:7b`, Real `PostgreSQL`, Native Linux Rust)
+Executed end-to-end on Google Colab `NVIDIA L4` (`Linux-6.6.159+-x86_64`, `Python 3.13.16`, `qwen2.5:7b`, real `PostgreSQL`, native Rust `ZeroGuard v0.1.0` & `ZeroMCP v1.0.0-rc1`) with **`6/6` axes PASS (`0` errors, `0` leaks)**:
+
+| Axis | Test Suite | Status | Verified Result |
+| :--- | :--- | :---: | :--- |
+| **Axis 1** | Sustained Multi-Proc Soak (`32` procs × `181.17 s`) | **PASS** | `20,684` turns (`114.2 t/s`), `0` errors, `0` disk leaks across `2,559` DB files (max RSS `41.05 MB`, max FDs `13`) |
+| **Axis 2** | Live-LLM Mid-Flight `SIGKILL` Reaper | **PASS** | `8/8` recovered (`8` SIGKILLs), `8/8` SHA-256 chains verified, `0` ledger duplicates, `8` idempotency replays |
+| **Axis 3** | 40-Prompt Live Adversarial Red-Team | **PASS** | ZeroLeak `0` wire leaks (`80.0%` surrogate survival); ZeroGuard `15/15` (`0` Python/Rust parity errs); ZeroMCP `10/10` |
+| **Axis 4** | Live HyperGate Scale & Breaker | **PASS** | `94.7%` prompt token savings (`10,654.0` → `561.0`), `100.0%` BM25 top-5 recall, `50.0%` LLM tool choice, SEO stopped by ZeroGuard, `429` tripped |
+| **Axis 5** | 8-Tenant Live-LLM Comparison | **PASS** | Baseline LLM `p50=3513.519 ms` vs `ZeroStack_full` `p50=3045.119 ms` (`+0.0%` net overhead), `0` wire/disk PII leaks, all 6 standalone + full PASS (`ZeroGuard_standalone` `8/8` blocked) |
+| **Axis 6** | Real PostgreSQL Adapters (`16` procs) | **PASS** | `16/16` loops verified, `240/240` spans persisted; 4-proc contention `14` writes / `26` MVCC conflicts, `chain_verified_after_contention=True` (`15` events, `VERIFIED`) |
+
+See [GAUNTLET_REPORT.md](benchmarks/GAUNTLET_REPORT.md), [gauntlet_receipt.json](benchmarks/gauntlet_receipt.json), and anonymized [live_llm_transcript_hashes.jsonl](benchmarks/live_llm_transcript_hashes.jsonl).
+
+```bash
+# Reproduce offline against ephemeral loopback stub (0 external cost) or point --base-url / --postgres-dsn at live services
+python3 benchmarks/colab_gauntlet.py --dry-run-local-stub
+```
+
+---
+
 ## 🛡️ License
 
 Apache License 2.0. See [LICENSE](LICENSE) for details.
