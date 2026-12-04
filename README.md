@@ -1,7 +1,7 @@
 # ZeroStack: Zero-Dependency Autonomous Agent Runtime, Policy Firewall & Inference Gateway
 
 [![ZeroStack CI](https://github.com/creativeuncommons/ZeroStack/actions/workflows/ci.yml/badge.svg)](https://github.com/creativeuncommons/ZeroStack/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-APACHE)
 [![Python Version](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![Dependencies](https://img.shields.io/badge/dependencies-0%20(Pure%20Stdlib)-brightgreen)](scripts/zerostack-check)
 [![Overhead Budget](https://img.shields.io/badge/turn%20latency-<5.0ms-brightgreen)](benchmarks/BENCHMARK_REPORT.md)
@@ -82,7 +82,8 @@ ZeroStack/
 ├── README.md                              # Comprehensive 6-engine architectural manual
 ├── QUICKSTART.md                          # Solo & Enterprise 5-minute integration guides
 ├── ENTERPRISE_PLAYBOOK.md                 # Enterprise moat matrix, policy rollout & scaling guide
-├── LICENSE                                # Apache 2.0 License
+├── LICENSE-APACHE                         # Apache License 2.0
+├── LICENSE-MIT                            # MIT License
 ├── packages/                              # Upstream packages / Git submodules (creativeuncommons)
 │   ├── ZeroMCP/                           # Fast-path MCP JSON-RPC protocol server/client
 │   ├── HyperGate/                         # Semantic caching & BM25 tool pruning
@@ -204,4 +205,8 @@ See [ENTERPRISE_PLAYBOOK.md §6.1](ENTERPRISE_PLAYBOOK.md#61-known-security-boun
 
 ## 🛡️ License
 
-Apache License 2.0. See [LICENSE](LICENSE) for details.
+Dual-licensed under either of:
+- [Apache License, Version 2.0](LICENSE-APACHE)
+- [MIT License](LICENSE-MIT)
+
+at your option. Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in this repository shall be dual-licensed as above, without any additional terms or conditions.

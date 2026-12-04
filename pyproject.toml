@@ -11,13 +11,14 @@ authors = [
 description = "Zero-Dependency Enterprise Agent Infrastructure: PII Firewall, Deterministic Policy Engine (ZeroGuard), BM25 Tool Pruning, MCP Server, Durable WAL Loops, and W3C Tracing."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "Apache-2.0" }
+license = { text = "MIT OR Apache-2.0" }
 keywords = ["agent", "mcp", "pii-firewall", "tool-pruning", "durable-execution", "tracing", "otlp", "zero-dependency"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Intended Audience :: Information Technology",
     "License :: OSI Approved :: Apache Software License",
+    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
