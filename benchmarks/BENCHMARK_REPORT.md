@@ -1,6 +1,6 @@
 # CreativeUnCommons Ecosystem Convergence Benchmark Report
 
-**Benchmark Run Timestamp**: 2026-12-04 01:00:29 UTC  
+**Benchmark Run Timestamp**: 2026-12-04 01:22:55 UTC  
 **Total Iterations**: 1,000 iterations per component  
 **Host Architecture**: darwin (arm64)  
 **Python Runtime**: Python 3.12.2 (Zero 3rd-party dependencies: 100% Python Standard Library)  
@@ -12,45 +12,45 @@
 
 | Component | Metric | Target SLA | Measured p50 | Measured p95 | Measured p99 | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **AgentTrace** | Span lifecycle & commit | < 500 μs | **22.0 μs** | **42.0 μs** | **84.8 μs** | 🟢 **PASS** |
-| **ZeroLeak (Baseline)** | Built-in regex mask + vault restore | < 250 μs | **62.3 μs** | **81.6 μs** | **147.5 μs** | 🟢 **PASS** |
-| **ZeroLeak (Enhanced)** | Custom entities + entropy + priority | < 250 μs | **54.5 μs** | **74.4 μs** | **130.6 μs** | 🟢 **PASS** |
-| **HyperGate (100 tools)** | BM25 Inverted Index Prune | < 0.200 ms | **0.033 ms** | **0.038 ms** | **0.078 ms** | 🟢 **PASS** |
-| **HyperGate (500 tools)** | BM25 Inverted Index Prune | < 1.000 ms | **0.137 ms** | **0.179 ms** | **0.269 ms** | 🟢 **PASS** |
-| **HyperGate (1,000 tools)** | BM25 Inverted Index Prune | < 2.000 ms | **0.267 ms** | **0.378 ms** | **0.530 ms** | 🟢 **PASS** |
-| **ZeroMCP** | Fast-path JSON-RPC 2.0 | < 100 μs | **7.9 μs** | **9.5 μs** | **12.7 μs** | 🟢 **PASS** |
-| **ZeroGuard (Shell Lexer)** | Shell unwrapping + policy eval | < 250 μs | **21.6 μs** | **23.3 μs** | **32.4 μs** | 🟢 **PASS** |
-| **ZeroGuard (Tool Policy)** | Tool + ZeroLeak surrogate egress scan | < 250 μs | **4.5 μs** | **5.1 μs** | **8.5 μs** | 🟢 **PASS** |
-| **ZeroLoop** | WAL Step + Tool + Commit | < 1.000 ms | **0.395 ms** | **0.731 ms** | **2.541 ms** | 🟢 **PASS** |
-| **Composite 6-Engine Pipeline** | Cumulative Turn Overhead (All 6 Engines) | **< 5.000 ms** | **0.869 ms** | **1.262 ms** | **3.035 ms** | 🟢 **PASS** |
+| **AgentTrace** | Span lifecycle & commit | < 500 μs | **21.7 μs** | **39.9 μs** | **80.7 μs** | 🟢 **PASS** |
+| **ZeroLeak (Baseline)** | Built-in regex mask + vault restore | < 250 μs | **63.0 μs** | **78.6 μs** | **150.8 μs** | 🟢 **PASS** |
+| **ZeroLeak (Enhanced)** | Custom entities + entropy + priority | < 250 μs | **54.4 μs** | **68.0 μs** | **113.8 μs** | 🟢 **PASS** |
+| **HyperGate (100 tools)** | BM25 Inverted Index Prune | < 0.200 ms | **0.033 ms** | **0.037 ms** | **0.056 ms** | 🟢 **PASS** |
+| **HyperGate (500 tools)** | BM25 Inverted Index Prune | < 1.000 ms | **0.137 ms** | **0.175 ms** | **0.242 ms** | 🟢 **PASS** |
+| **HyperGate (1,000 tools)** | BM25 Inverted Index Prune | < 2.000 ms | **0.272 ms** | **0.363 ms** | **0.466 ms** | 🟢 **PASS** |
+| **ZeroMCP** | Fast-path JSON-RPC 2.0 | < 100 μs | **7.9 μs** | **8.2 μs** | **20.0 μs** | 🟢 **PASS** |
+| **ZeroGuard (Shell Lexer)** | Shell unwrapping + policy eval | < 250 μs | **21.0 μs** | **23.7 μs** | **41.7 μs** | 🟢 **PASS** |
+| **ZeroGuard (Tool Policy)** | Tool + ZeroLeak surrogate egress scan | < 250 μs | **4.5 μs** | **5.0 μs** | **8.2 μs** | 🟢 **PASS** |
+| **ZeroLoop** | WAL Step + Tool + Commit | < 1.000 ms | **0.388 ms** | **0.972 ms** | **2.731 ms** | 🟢 **PASS** |
+| **Composite 6-Engine Pipeline** | Cumulative Turn Overhead (All 6 Engines) | **< 5.000 ms** | **0.808 ms** | **1.302 ms** | **2.853 ms** | 🟢 **PASS** |
 
 ---
 
 ## 2. In-Depth Component Analysis
 
 ### 2.1 AgentTrace Overhead
-AgentTrace introduces negligible telemetry instrumentation overhead. Across 1,000 spans with custom attributes, p50 latency is **22.0 μs** with p95 at **42.0 μs**.
+AgentTrace introduces negligible telemetry instrumentation overhead. Across 1,000 spans with custom attributes, p50 latency is **21.7 μs** with p95 at **39.9 μs**.
 
 ### 2.2 ZeroLeak Custom Sensitivity & Speed Impact Analysis
-- **Baseline Mode (Built-ins Only)**: **62.3 μs (p50)** | **81.6 μs (p95)**.
-- **Enhanced Mode (Custom Organizational Entities)**: **54.5 μs (p50)** | **74.4 μs (p95)** (**p50 Delta: -7.8 μs**, **p95 Delta: -7.2 μs**).
+- **Baseline Mode (Built-ins Only)**: **63.0 μs (p50)** | **78.6 μs (p95)**.
+- **Enhanced Mode (Custom Organizational Entities)**: **54.4 μs (p50)** | **68.0 μs (p95)** (**p50 Delta: -8.6 μs**, **p95 Delta: -10.5 μs**).
 
 ### 2.3 HyperGate BM25 Inverted Index Scaling
 - **100 tools**: 0.033 ms (p50)
 - **500 tools**: 0.137 ms (p50)
-- **1,000 tools**: 0.267 ms (p50)
+- **1,000 tools**: 0.272 ms (p50)
 
 ### 2.4 ZeroMCP JSON-RPC Fast Dispatch
 ZeroMCP handles tool discovery and execution via synchronous in-memory JSON-RPC 2.0 frames in **7.9 μs (p50)**.
 
 ### 2.5 ZeroGuard Deterministic Policy Firewall
-ZeroGuard evaluates shell segments (`21.6 μs p50`, `23.3 μs p95`) and tool surrogate-egress policies (`4.5 μs p50`, `5.1 μs p95`) inside the sub-millisecond turn budget with zero external dependencies.
+ZeroGuard evaluates shell segments (`21.0 μs p50`, `23.7 μs p95`) and tool surrogate-egress policies (`4.5 μs p50`, `5.0 μs p95`) inside the sub-millisecond turn budget with zero external dependencies.
 
 ### 2.6 ZeroLoop Durable WAL State Machine
-ZeroLoop's commit-before-step architecture writes to SQLite WAL in **0.395 ms (p50)** per step.
+ZeroLoop's commit-before-step architecture writes to SQLite WAL in **0.388 ms (p50)** per step.
 
 ---
 
 ## 3. Architectural Sign-Off
 
-The cumulative orchestration overhead across **all six synchronized ZeroStack systems** (`AgentTrace` + `ZeroLoop` + `ZeroLeak` + `HyperGate` + `ZeroGuard` + `ZeroMCP`) measures **0.869 ms (p50)** and **1.262 ms (p95)**, operating well beneath the strict **< 5.0 ms** ceiling with zero 3rd-party dependencies.
+The cumulative orchestration overhead across **all six synchronized ZeroStack systems** (`AgentTrace` + `ZeroLoop` + `ZeroLeak` + `HyperGate` + `ZeroGuard` + `ZeroMCP`) measures **0.808 ms (p50)** and **1.302 ms (p95)**, operating well beneath the strict **< 5.0 ms** ceiling with zero 3rd-party dependencies.

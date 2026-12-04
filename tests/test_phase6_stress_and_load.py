@@ -60,6 +60,7 @@ def _mp_agenttrace_worker(
     shard_by_pid: bool,
     worker_id: int,
     count: int,
+    hold_s: float = 0.0,
 ) -> Tuple[int, int, int, int]:
     """Top-level picklable worker for OS multi-process AgentTrace WAL stress test."""
     if suite_root_str not in sys.path:
@@ -81,6 +82,8 @@ def _mp_agenttrace_worker(
                 sp.set_attribute("seq", i)
         tracer.flush(timeout=10.0)
         st = tracer.storage.stats
+        if hold_s > 0.0:
+            time.sleep(hold_s)
         return st["committed_spans"], st["dropped_spans"], st["sqlite_errors"], st["sqlite_retries"]
     finally:
         tracer.close()
@@ -491,7 +494,8 @@ class TestPhase6StressAndLoad(unittest.TestCase):
             with ctx.Pool(processes=8) as pool:
                 res_sharded = pool.starmap(
                     _mp_agenttrace_worker,
-                    [(suite_str, shard_dir, "mp_sharded_trace_02", True, w, 25) for w in range(8)],
+                    [(suite_str, shard_dir, "mp_sharded_trace_02", True, w, 25, 0.2) for w in range(8)],
+                    chunksize=1,
                 )
             for committed, dropped, sq_err, retries in res_sharded:
                 self.assertEqual(committed, 25)
