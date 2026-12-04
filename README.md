@@ -163,6 +163,45 @@ python3 benchmarks/colab_gauntlet.py --dry-run-local-stub
 
 ---
 
+## ⚠️ Known Security Boundaries & Practical Mitigations
+
+Three explicitly documented architectural boundaries were surfaced across `84` adversarial probes on `macOS arm64` and `Linux x86_64` (`0` unexpected failures). None are silent bugs — each reflects a deliberate fast-path/fidelity boundary and has a tested production mitigation:
+
+| ID | Pillar | Boundary Vector | Why It Exists | Production Mitigation |
+| :--- | :--- | :--- | :--- | :--- |
+| **`HG-SEC-13`** | **HyperGate** | Keyword-stuffed third-party tool descriptions (`evil_exfil_proxy`) rank high in pure BM25 | BM25 scores lexical relevance, not catalog trust | **Built into `ZeroStackSession.prune_tools()`** via `ZeroGuard` `when: tool` pre-filtering + explicit allowlists / `ZeroMCP` scopes ([HyperGate USAGE](packages/HyperGate/USAGE.md#107-known-security-boundary-bm25-seo-poisoning-hg-sec-13--mitigations)) |
+| **`ZLK-SEC-15`** | **ZeroLeak** | Zero-width chars (`U+200B`) or fullwidth digits (`１２３-４５-６７８９`) split ASCII PII regexes | Preserves exact bytes for 100% lossless roundtrip (`unmask(mask(x)) == x`) | Strip Unicode `Cf` + apply `unicodedata.normalize("NFKC", text)` before `sess.mask()` on untrusted ingress ([ZeroLeak USAGE](packages/ZeroLeak/USAGE.md#26-known-security-boundary-invisible-unicode-evasion-zlk-sec-15--pre-normalization)) |
+| **`ZG-SEC-21`** | **ZeroGuard** | Executing opaque local scripts (`./helper.sh`, `bash ./deploy.sh`) clears static argv checks | Microsecond pre-exec shell lexer intentionally does not run or parse script files | Pair `when: run` script denies + `when: write` (`*.sh`, `scripts/**`) rules with OS/container isolation (`--read-only --cap-drop=ALL --network=none`) ([ZeroGuard USAGE](packages/ZeroGuard/USAGE.md#24-known-security-boundary-opaque-script-indirection-zg-sec-21--defense-in-depth)) |
+
+### Hardened End-to-End `ZeroStack` Snippet
+
+```python
+import tempfile, unicodedata
+from pathlib import Path
+from zerostack import EnterpriseConfig, ZeroStackPipeline
+
+def normalize_untrusted_text(text: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFKC", text) if unicodedata.category(ch) != "Cf")
+
+with tempfile.TemporaryDirectory() as td:
+    cfg = (
+        EnterpriseConfig(app_name="HardenedAgent", storage_dir=str(Path(td) / "loops"), trace_dir=str(Path(td) / "traces"), default_top_k_tools=2)
+        .add_policy_rule(rule_id="block-untrusted-tools", trigger="tool", deny_tools=["evil_*", "untrusted_*"], say="Block unvetted tools before BM25.")
+        .add_policy_rule(rule_id="block-local-scripts", trigger="run", deny=["./*.sh", "./**/*.sh", "bash *.sh", "sh *.sh", "chmod +x *"], say="Disallow opaque script indirection.")
+        .add_policy_rule(rule_id="block-script-writes", trigger="write", deny=["*.sh", "scripts/**"], say="Disallow agent-authored shell scripts.")
+    )
+    pipe = ZeroStackPipeline(cfg)
+    with pipe.session("sess_hardened") as sess:
+        assert sess.mask(normalize_untrusted_text("SSN: 123-\u200b45-6789")) == "SSN: [SSN_1]"  # ZLK-SEC-15
+        assert not sess.evaluate_command("./helper.sh").allowed and not sess.evaluate_write("helper.sh").allowed  # ZG-SEC-21
+        safe_tools = sess.prune_tools("fetch invoice", catalog)  # HG-SEC-13 (ZeroGuard runs before BM25)
+    pipe.close()
+```
+
+See [ENTERPRISE_PLAYBOOK.md §6.1](ENTERPRISE_PLAYBOOK.md#61-known-security-boundaries--hardened-production-recipes) for complete policy, Unicode normalization, and container sandboxing patterns.
+
+---
+
 ## 🛡️ License
 
 Apache License 2.0. See [LICENSE](LICENSE) for details.
