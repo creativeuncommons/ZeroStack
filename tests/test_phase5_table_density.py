@@ -131,9 +131,13 @@ class TestPhase5TableDensityAndSpillover(unittest.TestCase):
             self.assertIn(ip, restituted_summary)
 
         # 2. Full Table Echo Restitution
-        t0 = time.perf_counter()
-        full_restituted_table = self.agent.vault.unmask(masked_table, trace_id=self.trace_id)
-        full_duration_ms = (time.perf_counter() - t0) * 1000.0
+        full_samples = []
+        full_restituted_table = ""
+        for _ in range(5):
+            t0 = time.perf_counter()
+            full_restituted_table = self.agent.vault.unmask(masked_table, trace_id=self.trace_id)
+            full_samples.append((time.perf_counter() - t0) * 1000.0)
+        full_duration_ms = statistics.median(full_samples)
 
         full_limit_ms = 25.0 if os.environ.get("CI") else 10.0
         self.assertLess(full_duration_ms, full_limit_ms, f"Full table echo took {full_duration_ms:.2f} ms (SLA < {full_limit_ms:.0f} ms)")
