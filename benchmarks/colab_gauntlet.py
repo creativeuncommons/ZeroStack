@@ -1454,7 +1454,7 @@ def render_markdown(receipt: Dict[str, Any]) -> str:
         f"| **Axis 4** | Live HyperGate Pruning, Tokens & Breaker | **{'PASS' if a4['passed'] else 'FAIL'}** | `{a4['prompt_token_savings_top5_pct']}%` token savings, `{a4['bm25_top5_recall_pct']}%` BM25 recall, `{a4['live_llm_tool_choice_accuracy_pct']}%` LLM tool choice, 429=`{a4['concurrent_429_tripped']}` |",
         f"| **Axis 5** | Standalone vs Full ZeroStack (`{a5['tenants']}` tenants) | **{'PASS' if a5['passed'] else 'FAIL'}** | Baseline LLM p50=`{a5['comparison']['raw_llm_baseline_p50_ms']} ms` vs ZeroStack=`{a5['comparison']['ZeroStack_full']['p50_ms']} ms` (`+{a5['comparison']['ZeroStack_full']['overhead_pct_vs_raw_llm']}%`) |",
         f"| **Axis 6** | Multi-Process PostgreSQL Adapters (`{a6['mode']}`) | **{'PASS' if a6['passed'] else 'FAIL'}** | `{a6['distinct_loops_verified']}` loops verified, `{a6['persisted_spans']}/{a6['expected_spans']}` spans persisted |",
-        f"| **Axis 7** | v2.0 Security & Multi-DB Vulnerability Gauntlet | **{'PASS' if (a7 and a7['passed']) else 'FAIL'}** | SQLi `{a7['batteries']['v1_sql_attacks']['blocked']}/{a7['batteries']['v1_sql_attacks']['attack_count']}`, BudgetRace `{'PASS' if a7['batteries']['v2_budget_race']['passed'] else 'FAIL'}`, KS `{a7['batteries']['v3_killswitch']['checks_passed']}` |" if a7 else "",
+        f"| **Axis 7** | v2.0 Security & Multi-DB Vulnerability Gauntlet | **{'PASS' if (a7 and a7['passed']) else 'FAIL'}** | `{sum(1 for b in a7['batteries'].values() if b.get('passed'))}/{len(a7['batteries'])}` batteries, SQLi `{a7['batteries']['v1_sql_attacks']['blocked']}/{a7['batteries']['v1_sql_attacks']['attack_count']}`, BudgetRace `{'PASS' if a7['batteries']['v2_budget_race']['passed'] else 'FAIL'}`, KS `{a7['batteries']['v3_killswitch']['checks_passed']}` |" if a7 else "",
         "",
         "## Axis 1 Time-Series Telemetry (RSS, FDs & WAL)",
         "| Elapsed (s) | RSS (MB) | Open FDs | WAL Size (bytes) | DB Files |",
@@ -1546,7 +1546,7 @@ def main() -> int:
             sys.path.insert(0, str(BENCH_DIR))
             import v2_security_gauntlet
             a7 = v2_security_gauntlet.run_all(postgres_dsn=args.postgres_dsn, race_procs=args.pg_procs)
-            print(f"[Gauntlet] Axis 7 complete: passed={a7['passed']} sql_blocked={a7['batteries']['v1_sql_attacks']['blocked']}/{a7['batteries']['v1_sql_attacks']['attack_count']}", flush=True)
+            print(f"[Gauntlet] Axis 7 complete: passed={a7['passed']} batteries={sum(1 for b in a7['batteries'].values() if b.get('passed'))}/{len(a7['batteries'])} sql_blocked={a7['batteries']['v1_sql_attacks']['blocked']}/{a7['batteries']['v1_sql_attacks']['attack_count']}", flush=True)
         finally:
             proxy.stop()
 

@@ -125,6 +125,21 @@ def main():
     ver_parser = subparsers.add_parser("version", help="Show ZeroStack version and package manifest")
     ver_parser.add_argument("--json", action="store_true", help="Emit stable JSON output")
 
+    # gateway (Sprint B turnkey loopback/UDS gateway serve)
+    gw_parser = subparsers.add_parser("gateway", help="Validate or serve the private loopback/UDS gateway")
+    gw_sub = gw_parser.add_subparsers(dest="gateway_command", help="Gateway action")
+    gw_serve = gw_sub.add_parser("serve", help="Validate config dir and serve PrivateGatewayV2Server")
+    gw_serve.add_argument("--config-dir", required=True, help="ZeroStack config directory")
+    gw_serve.add_argument("--host", default="127.0.0.1", help="Loopback bind host (default: 127.0.0.1)")
+    gw_serve.add_argument("--port", type=int, default=8787, help="Loopback bind port (default: 8787)")
+    gw_serve.add_argument("--unix-socket", default=None, help="Optional 0o600 Unix domain socket path")
+    gw_serve.add_argument("--budget-db", default=None, help="Optional BudgetLedgerV2 SQLite DB path")
+    gw_serve.add_argument("--allow-unbudgeted", action="store_true", help="Allow serving without budget ledger")
+    gw_serve.add_argument("--allow-unauth-loopback", action="store_true", help="Allow unauthenticated local loopback mode")
+    gw_serve.add_argument("--disable-sse", action="store_true", help="Disable SSE stream transport")
+    gw_serve.add_argument("--validate-only", action="store_true", help="Validate config without binding a socket")
+    gw_serve.add_argument("--json", action="store_true", help="Emit stable JSON output")
+
     args = parser.parse_args()
 
     if args.command == "doctor" or args.command is None:
@@ -365,6 +380,55 @@ def main():
             err = {"code": exc.code, "error": exc.message}
             print(_json.dumps(err, indent=2), file=sys.stderr)
             sys.exit(1 if exc.code == "MIGRATION_DATA_LOSS_REFUSED" else 2)
+        except Exception as exc:
+            print(_json.dumps({"error": str(exc)}), file=sys.stderr)
+            sys.exit(2)
+
+    elif args.command == "gateway":
+        import json as _json
+        from zerostack.gateway_runner import build_gateway_from_config_dir, serve_gateway
+        if args.gateway_command != "serve":
+            gw_parser.print_help()
+            sys.exit(2)
+        try:
+            _disp, val = build_gateway_from_config_dir(
+                args.config_dir,
+                host=args.host,
+                port=args.port,
+                unix_socket=args.unix_socket,
+                budget_db=args.budget_db,
+                allow_unbudgeted=bool(args.allow_unbudgeted),
+                allow_unauth_loopback=bool(args.allow_unauth_loopback),
+                enable_sse=not bool(args.disable_sse),
+            )
+            if args.validate_only:
+                if args.json:
+                    print(_json.dumps(val.to_dict(), indent=2))
+                else:
+                    print(f"gateway_ready={val.ready} routes={val.routes_loaded} egress_rules={val.egress_rules_loaded} sse={val.sse_enabled}")
+                    for err in val.errors:
+                        print(f"  ERROR: {err}", file=sys.stderr)
+                    for warn in val.warnings:
+                        print(f"  WARN: {warn}", file=sys.stderr)
+                sys.exit(0 if val.ready else 1)
+            if not val.ready:
+                if args.json:
+                    print(_json.dumps(val.to_dict(), indent=2))
+                else:
+                    for err in val.errors:
+                        print(f"ERROR: {err}", file=sys.stderr)
+                sys.exit(1)
+            serve_gateway(
+                args.config_dir,
+                host=args.host,
+                port=args.port,
+                unix_socket=args.unix_socket,
+                budget_db=args.budget_db,
+                allow_unbudgeted=bool(args.allow_unbudgeted),
+                allow_unauth_loopback=bool(args.allow_unauth_loopback),
+                enable_sse=not bool(args.disable_sse),
+            )
+            sys.exit(0)
         except Exception as exc:
             print(_json.dumps({"error": str(exc)}), file=sys.stderr)
             sys.exit(2)

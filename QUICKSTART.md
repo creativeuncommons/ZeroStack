@@ -21,6 +21,10 @@ python3 -m zerostack.cli init --level 0 --dir ./zerostack-config --json
 
 # 3. Generate a 7-state Architecture Review Board (ARB) evidence report
 python3 -m zerostack.cli arb-report --profile "Solo/Local" --config-dir ./zerostack-config --format markdown
+
+# 4. Validate & start the turnkey loopback gateway (with pinned SSE streaming)
+python3 -m zerostack.cli gateway serve --config-dir ./zerostack-config --validate-only --json
+python3 -m zerostack.cli gateway serve --config-dir ./zerostack-config --host 127.0.0.1 --port 8787
 ```
 
 | Level | Command | What It Scaffolds (All `${ENV_VAR}` Placeholders, `0o600` Perms, RFC 8785 Manifest) |
@@ -67,6 +71,9 @@ Embed deterministic ```` ```rule ```` blocks right below your prose rules (or st
 ```bash
 # Typecheck all markdown guidance, rule fixtures, and local links
 python3 -m zerostack.cli guard lint AGENTS.md .agents/skills --strict
+
+# Scaffold non-destructive hook configs for your coding harness (Python CLI)
+python3 -m zerostack.cli guard setup --harness <antigravity|claude|codex|hermes|cursor> --target-dir . --dry-run
 
 # Dry-run any shell command or file write path against your rules
 python3 -m zerostack.cli guard try --policy .zeroguard/policy.json "sh -c 'npm install lodash'"
@@ -195,7 +202,7 @@ rows = sql.query("SELECT id, region FROM orders LIMIT 25")
 docker_args = AgentContainerProfile(image="zerostack/worker:2.0", runtime="runsc").build_docker_args()
 ```
 
-Run the 9-battery security & multi-DB vulnerability gauntlet and 3-tier SLA benchmarks locally (`0 CU`):
+Run the 10-battery security, multi-DB & Sprint B gateway/SSE/setup gauntlet and 3-tier SLA benchmarks locally (`0 CU`):
 ```bash
 python3 benchmarks/v2_security_gauntlet.py --race-procs 16
 python3 benchmarks/v2_sla_benchmarks.py

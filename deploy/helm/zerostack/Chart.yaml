@@ -1,0 +1,12 @@
+apiVersion: v2
+name: zerostack
+description: Zero-dependency enterprise AI agent control plane (loopback/UDS gateway, OTel collector sidecar, default-deny NetworkPolicy).
+type: application
+version: 2.0.0
+appVersion: "2.0.0"
+home: https://creativeuncommonssoftware.com/zerostack/
+sources:
+  - https://github.com/creativeuncommons/ZeroStack
+maintainers:
+  - name: J.C. Van Ocker
+    email: jc@creativeuncommonssoftware.com

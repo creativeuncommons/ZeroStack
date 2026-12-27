@@ -353,6 +353,8 @@ if command -v cargo >/dev/null 2>&1; then
   cargo build --release --manifest-path /tmp/zs_gauntlet/ZeroGuard/zeroguard-rs/Cargo.toml || OVERALL_RC=1
   cargo build --release --manifest-path /tmp/zs_gauntlet/ZeroMCP/zeromcp-rs/Cargo.toml || OVERALL_RC=1
 fi
+python3 -m unittest discover -s /tmp/zs_gauntlet/ZeroGuard/tests -p 'test_zeroguard.py' || OVERALL_RC=1
+python3 -m unittest discover -s /tmp/zs_gauntlet/EcosystemConvergenceSuite/tests -p 'test_sprint_b_gateway_sse_and_setup.py' || OVERALL_RC=1
 for r in ZeroMCP HyperGate ZeroLeak ZeroLoop AgentTrace ZeroGuard; do
   python3 "/tmp/zs_gauntlet/$r/benchmarks/stress_and_security.py" \\
     --json-out "/tmp/zs_gauntlet/$r/benchmarks/linux_x86_64_receipt.json" \\

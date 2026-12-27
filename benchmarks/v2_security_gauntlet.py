@@ -714,6 +714,76 @@ def run_v9_g5_migration_arb_init_chaos() -> Dict[str, Any]:
         shutil.rmtree(td, ignore_errors=True)
 
 
+def run_v10_sprint_b_gateway_sse_setup_chaos() -> Dict[str, Any]:
+    """Verify Sprint B: pinned SSE stream parsing, gateway_runner loopback/env guards, and zeroguard setup."""
+    from zerostack import (
+        GatewayValidationError,
+        parse_sse_byte_stream,
+        scaffold_level,
+    )
+    from zerostack.gateway_runner import build_gateway_from_config_dir, is_loopback_host
+    from ecosystem_loader import zeroguard
+
+    td = tempfile.mkdtemp(prefix="zs_v10_")
+    try:
+        # 1. SSE parsing (split chunks + OpenAI [DONE] + limit fail-closed)
+        evs = list(parse_sse_byte_stream([
+            b'data: {"id":"1","choices":[{"delta":{"content":"a"}}]}\n\n',
+            b'data: [DONE]\n\ndata: {"should":"skip"}\n\n',
+        ], protocol="openai"))
+        sse_ok = len(evs) == 1
+        sse_limit_blocked = False
+        try:
+            list(parse_sse_byte_stream([b'data: {"a":1}\n\ndata: {"b":2}\n\n'], max_events=1))
+        except GatewayValidationError as exc:
+            sse_limit_blocked = exc.code == "STREAM_LIMIT_EXCEEDED"
+
+        # 2. gateway_runner rejects 0.0.0.0 and unresolved ${ENV_VAR}
+        cfg_dir = Path(td) / "cfg"
+        scaffold_level(cfg_dir, 1)
+        non_loopback_blocked = False
+        try:
+            build_gateway_from_config_dir(cfg_dir, host="0.0.0.0", port=8787)
+        except ValueError:
+            non_loopback_blocked = True
+        d_bad, v_bad = build_gateway_from_config_dir(cfg_dir, env={})
+        env_blocked = (d_bad is None) and (not v_bad.ready) and bool(v_bad.unresolved_env_vars)
+        env_ok = {
+            "OPENAI_ACCOUNT_ID": "acct-test",
+            "ZDR_ATTESTATION_REF": "zdr-test-ref",
+            "APPROVED_PROVIDER_CIDR": "10.0.0.0/8",
+            "OPENAI_API_KEY": "test-placeholder",
+        }
+        d_ok, v_ok = build_gateway_from_config_dir(cfg_dir, env=env_ok, allow_unbudgeted=True, allow_unauth_loopback=True)
+        ready_ok = (d_ok is not None) and v_ok.ready and v_ok.sse_enabled
+        loopback_ok = is_loopback_host("127.0.0.1") and not is_loopback_host("0.0.0.0")
+
+        # 3. zeroguard setup across all 5 harnesses (dry-run + hermes 0o700 + non-overwrite)
+        setup_ok = True
+        for h in ("antigravity", "claude", "codex", "hermes", "cursor"):
+            hdir = Path(td) / f"h_{h}"
+            hdir.mkdir()
+            zeroguard.setup_harness_config(h, target_dir=hdir)
+            again = zeroguard.setup_harness_config(h, target_dir=hdir)
+            if not all(f["action"] == "skip_existing" for f in again["files"]):
+                setup_ok = False
+        hermes_sh = Path(td) / "h_hermes" / ".hermes" / "hooks" / "zeroguard-hermes-pre-tool.sh"
+        setup_ok = setup_ok and hermes_sh.exists() and bool(hermes_sh.stat().st_mode & 0o100)
+
+        return {
+            "sse_ok": sse_ok,
+            "sse_limit_blocked": sse_limit_blocked,
+            "non_loopback_blocked": non_loopback_blocked,
+            "env_blocked": env_blocked,
+            "ready_ok": ready_ok,
+            "loopback_ok": loopback_ok,
+            "setup_ok": setup_ok,
+            "passed": all((sse_ok, sse_limit_blocked, non_loopback_blocked, env_blocked, ready_ok, loopback_ok, setup_ok)),
+        }
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+
 def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[str, Any]:
     t0 = time.perf_counter()
     v1 = run_v1_sql_attack_battery(postgres_dsn)
@@ -725,7 +795,8 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
     v7 = run_v7_latency_benchmarks()
     v8 = run_v8_g4_outbox_otlp_ast()
     v9 = run_v9_g5_migration_arb_init_chaos()
-    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9))
+    v10 = run_v10_sprint_b_gateway_sse_setup_chaos()
+    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10))
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "postgres_enabled": bool(postgres_dsn),
@@ -740,6 +811,7 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
             "v7_latency": v7,
             "v8_g4_outbox_otlp_ast": v8,
             "v9_g5_migration_arb_init_chaos": v9,
+            "v10_sprint_b_gateway_sse_setup_chaos": v10,
         },
         "passed": overall,
     }

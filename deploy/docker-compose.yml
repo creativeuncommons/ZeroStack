@@ -1,0 +1,77 @@
+services:
+  zerostack-gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      OPENAI_API_KEY: "${OPENAI_API_KEY}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY}"
+      OPENAI_ACCOUNT_ID: "${OPENAI_ACCOUNT_ID}"
+      ZDR_ATTESTATION_REF: "${ZDR_ATTESTATION_REF}"
+      APPROVED_PROVIDER_CIDR: "${APPROVED_PROVIDER_CIDR}"
+      TENANT_ID: "${TENANT_ID}"
+      ZEROMCP_AUTH_SECRET: "${ZEROMCP_AUTH_SECRET}"
+      ZEROSTACK_POSTGRES_DSN: "${ZEROSTACK_POSTGRES_DSN}"
+    volumes:
+      - "${ZEROSTACK_CONFIG_DIR:-./config}:/etc/zerostack:ro"
+      - zerostack-state:/var/lib/zerostack
+    ports:
+      - "127.0.0.1:8787:8787"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - zerostack-internal
+
+  postgres:
+    image: postgres:16-alpine
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+      - /var/run/postgresql:rw,nosuid,size=16m
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-zerostack}"
+      POSTGRES_USER: "${POSTGRES_USER:-zerostack}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-zerostack} -d ${POSTGRES_DB:-zerostack}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - zerostack-internal
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.114.0
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ../configs/otel-collector-zerostack-v2.yaml:/etc/otelcol/config.yaml:ro
+    networks:
+      - zerostack-internal
+
+volumes:
+  zerostack-state:
+  pg-data:
+
+networks:
+  zerostack-internal:
+    internal: true

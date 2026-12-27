@@ -78,6 +78,8 @@ from gateway_v2 import (
     GatewayValidationError,
     GatewayV2Dispatcher,
     PrivateGatewayV2Server,
+    parse_sse_byte_stream,
+    make_pinned_sse_stream_transport,
 )
 
 # Gate G3 v2.0 re-exports (additive; preserves v1.1 API surface & __version__)
@@ -255,6 +257,8 @@ __all__ = [
     "GatewayValidationError",
     "GatewayV2Dispatcher",
     "PrivateGatewayV2Server",
+    "parse_sse_byte_stream",
+    "make_pinned_sse_stream_transport",
     "BudgetError",
     "ReservationState",
     "BudgetReservation",
