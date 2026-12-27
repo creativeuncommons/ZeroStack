@@ -137,7 +137,7 @@ python3 -m zerostack.cli migrate upgrade --db ./state/zerostack.db --single-coor
 python3 -m zerostack.cli eval run --suite ./evals/golden.json --junit-xml ./evals/junit.xml
 ```
 
-> **Modular Adoption (1–2 Packages Standalone):** Teams do not need to adopt all 6 engines on Day 1. Every pillar (`ZeroMCP`, `HyperGate`, `ZeroLeak`, `ZeroLoop`, `AgentTrace`, `ZeroGuard`) operates independently with `0` third-party Python dependencies — common starting pairs include `ZeroLeak + ZeroGuard` (privacy + egress/policy firewall), `ZeroMCP + HyperGate` (read-only SQL/MCP + BM25 pruning), and `ZeroLoop + AgentTrace` (audit outbox + OTLP/HTTP export).
+> **Modular Adoption (1–2 Packages Standalone):** Teams do not need to adopt all 6 engines on Day 1. Every pillar (`ZeroMCP`, `HyperGate`, `ZeroLeak`, `ZeroLoop`, `AgentTrace`, `ZeroGuard`) operates independently with `0` third-party Python dependencies — common starting pairs include `ZeroLeak + ZeroGuard` (privacy + egress/policy firewall), `ZeroMCP + HyperGate` (read-only SQL/MCP + BM25 pruning), and `ZeroLoop + AgentTrace` (audit outbox + OTLP/HTTP export). See [docs/HARNESS_INTEGRATIONS.md](docs/HARNESS_INTEGRATIONS.md) for copy-paste harness recipes (Hermes Agent, Claude Code, Codex CLI, Antigravity, Cursor, LangGraph, OpenAI/Anthropic/CrewAI/ADK), [docs/v2/ARB_STARTER_KIT.md](docs/v2/ARB_STARTER_KIT.md) for InfoSec/ARB review questionnaires, and [SECURITY.md](SECURITY.md) for vulnerability reporting & patch targets.
 
 ---
 

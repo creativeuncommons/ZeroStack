@@ -920,7 +920,7 @@
       "version": "0.8.66"
     },
     {
-      "bom-ref": "pkg:cargo/zeroguard-rs@0.1.0",
+      "bom-ref": "pkg:cargo/zeroguard-rs@2.0.0",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
@@ -937,13 +937,13 @@
           "value": "root-crate"
         }
       ],
-      "purl": "pkg:cargo/zeroguard-rs@0.1.0",
+      "purl": "pkg:cargo/zeroguard-rs@2.0.0",
       "scope": "required",
       "type": "application",
-      "version": "0.1.0"
+      "version": "2.0.0"
     },
     {
-      "bom-ref": "pkg:cargo/zeroleak-rs@0.1.0",
+      "bom-ref": "pkg:cargo/zeroleak-rs@2.0.0",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
@@ -960,13 +960,13 @@
           "value": "root-crate"
         }
       ],
-      "purl": "pkg:cargo/zeroleak-rs@0.1.0",
+      "purl": "pkg:cargo/zeroleak-rs@2.0.0",
       "scope": "required",
       "type": "application",
-      "version": "0.1.0"
+      "version": "2.0.0"
     },
     {
-      "bom-ref": "pkg:cargo/zeromcp-rs@1.0.0-rc1",
+      "bom-ref": "pkg:cargo/zeromcp-rs@2.0.0",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
@@ -983,10 +983,10 @@
           "value": "root-crate"
         }
       ],
-      "purl": "pkg:cargo/zeromcp-rs@1.0.0-rc1",
+      "purl": "pkg:cargo/zeromcp-rs@2.0.0",
       "scope": "required",
       "type": "application",
-      "version": "1.0.0-rc1"
+      "version": "2.0.0"
     },
     {
       "bom-ref": "pkg:cargo/zmij@1.0.23",
@@ -1162,7 +1162,7 @@
         "pkg:cargo/serde_json@1.0.154",
         "pkg:cargo/sha2@0.10.9"
       ],
-      "ref": "pkg:cargo/zeroguard-rs@0.1.0"
+      "ref": "pkg:cargo/zeroguard-rs@2.0.0"
     },
     {
       "dependsOn": [
@@ -1172,7 +1172,7 @@
         "pkg:cargo/serde_json@1.0.154",
         "pkg:cargo/sha2@0.10.9"
       ],
-      "ref": "pkg:cargo/zeroleak-rs@0.1.0"
+      "ref": "pkg:cargo/zeroleak-rs@2.0.0"
     },
     {
       "dependsOn": [
@@ -1180,7 +1180,7 @@
         "pkg:cargo/serde_json@1.0.154",
         "pkg:cargo/tokio@1.54.1"
       ],
-      "ref": "pkg:cargo/zeromcp-rs@1.0.0-rc1"
+      "ref": "pkg:cargo/zeromcp-rs@2.0.0"
     },
     {
       "dependsOn": [],
@@ -1233,7 +1233,7 @@
         "value": "0"
       }
     ],
-    "timestamp": "2026-12-27T14:06:09Z",
+    "timestamp": "2026-12-27T15:43:28Z",
     "tools": [
       {
         "name": "zerostack-generate-sbom",
@@ -1242,7 +1242,7 @@
       }
     ]
   },
-  "serialNumber": "urn:uuid:e2bf7b46-7c3f-4b5d-a712-29f99027c3e1",
+  "serialNumber": "urn:uuid:5fe215b6-ba78-4961-95e0-8a0868f2424c",
   "specVersion": "1.5",
   "version": 1
 }

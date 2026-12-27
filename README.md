@@ -17,7 +17,7 @@
 5. **ZeroLoop** (`packages/ZeroLoop`): Event-sourced durable execution state machine with commit-before-step SQLite WAL journaling & crash recovery.
 6. **AgentTrace** (`packages/AgentTrace`): W3C distributed tracing, trajectory telemetry, and parent-child span propagation.
 
-> **Looking for quick integration?** See [QUICKSTART.md](QUICKSTART.md) for **both Solo / Non-Enterprise Developer Quickstarts and 5-Minute Enterprise Integration**, and [ENTERPRISE_PLAYBOOK.md](ENTERPRISE_PLAYBOOK.md) for the **6-Engine Enterprise Architecture, Market Moat Matrix, and Graduated Policy Rollout Guide**.
+> **Looking for quick integration?** See [QUICKSTART.md](QUICKSTART.md) for **60-second `v2.0.0` initiation**, [docs/HARNESS_INTEGRATIONS.md](docs/HARNESS_INTEGRATIONS.md) for copy-paste recipes covering **Hermes Agent, Claude Code, Codex CLI, Antigravity, Cursor/Claude Desktop, LangGraph, OpenAI/Anthropic Agents SDK, Google ADK, and CrewAI**, [docs/v2/ARB_STARTER_KIT.md](docs/v2/ARB_STARTER_KIT.md) for **InfoSec/ARB procurement questionnaires**, [SECURITY.md](SECURITY.md) for vulnerability reporting & patch targets, and [ENTERPRISE_PLAYBOOK.md](ENTERPRISE_PLAYBOOK.md) for the **6-Engine Enterprise Architecture**.
 
 ---
 
@@ -67,7 +67,7 @@ client = wrap_openai(OpenAI(), pipeline=pipe)
 
 ### Path B: Non-Enterprise / Solo Coding-Agent Guardrails (`zerostack guard`)
 
-Protect local Antigravity, Claude Code, or Codex sessions deterministically without deploying a full inference stack:
+Protect local Antigravity, Claude Code, Codex CLI, or **Hermes Agent** sessions deterministically without deploying a full inference stack (see [docs/HARNESS_INTEGRATIONS.md](docs/HARNESS_INTEGRATIONS.md) for copy-paste configs):
 
 ```bash
 # 1. Typecheck your AGENTS.md / CLAUDE.md / .agents/skills/ rules & links

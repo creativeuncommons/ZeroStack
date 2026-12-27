@@ -3,8 +3,8 @@
 Welcome to **ZeroStack `v2.0.0` GA**. Start effortlessly with the 60-second CLI initiation below, or jump straight to your track:
 - **60-Second `v2.0.0` Initiation:** Run `doctor --json` → `init --level <0|1|2|3>` → `arb-report` (`migrate` & `eval` when ready).
 - **Pick Just 1 or 2 Packages:** Every pillar (`ZeroMCP`, `HyperGate`, `ZeroLeak`, `ZeroLoop`, `AgentTrace`, `ZeroGuard`) works completely standalone — no full suite required.
-- **Track 1 (Non-Enterprise / Solo Developers):** Protect local coding agents (`Antigravity`, `Claude Code`, `Codex CLI`) and scripts using `ZeroGuard` + `ZeroLeak` with zero dependencies.
-- **Track 2 (Enterprise Platform Teams):** Run the full **6-engine turnkey stack** (`ZeroLeak` + `ZeroGuard` + `HyperGate` + `ZeroMCP` + `ZeroLoop` + `AgentTrace`) in < 1.5 ms p95 per turn.
+- **Track 1 (Non-Enterprise / Solo Developers):** Protect local coding agents (`Antigravity`, `Claude Code`, `Codex CLI`, `Hermes Agent`) and scripts using `ZeroGuard` + `ZeroLeak` with zero dependencies. See [docs/HARNESS_INTEGRATIONS.md](docs/HARNESS_INTEGRATIONS.md) for copy-paste recipes for all major commercial & open-source harnesses.
+- **Track 2 (Enterprise Platform Teams):** Run the full **6-engine turnkey stack** (`ZeroLeak` + `ZeroGuard` + `HyperGate` + `ZeroMCP` + `ZeroLoop` + `AgentTrace`) in < 1.5 ms p95 per turn. Start ARB/InfoSec reviews with [docs/v2/ARB_STARTER_KIT.md](docs/v2/ARB_STARTER_KIT.md) and [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -134,6 +134,8 @@ final_output = vault.unmask(mock_llm_response, trace_id=trace_id)
 ---
 
 ## 🧩 Harness Adapters: Connecting to Common Agent Frameworks
+
+> **Full Copy-Paste Matrix:** See [`docs/HARNESS_INTEGRATIONS.md`](docs/HARNESS_INTEGRATIONS.md) for complete configs covering **Hermes Agent** (`--harness hermes`, `pre_tool_call` / `pre_llm_call` / `mcp_servers:` / skill linting), **Claude Code** (`.claude/settings.json`), **OpenAI Codex CLI** (`--harness codex`), **Google Antigravity** (`.agents/hooks.json`), **Cursor / Windsurf / Cline / Claude Desktop / VS Code** (MCP), **OpenAI & Anthropic Agents SDKs**, **Google ADK**, **CrewAI**, **AutoGen**, and **PydanticAI**.
 
 ### 1. LangChain / LangGraph Adapter
 

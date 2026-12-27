@@ -1464,6 +1464,7 @@ class TestGateG2SharedVectorsAndZeroDeps(unittest.TestCase):
             "retention_policy",
             "egress_policy",
             "gateway_v2",
+            "zeromcp",
             "zeromcp_jcs",
             "zeromcp_identity",
         }

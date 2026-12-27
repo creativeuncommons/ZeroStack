@@ -54,6 +54,31 @@ PACKAGE_PATHS = [
 ]
 
 
+_PACKAGE_SUBMODULE_ALIASES = {
+    "zeromcp": (
+        "zeromcp_jcs",
+        "zeromcp_identity",
+        "zeromcp_registry",
+        "zeromcp_cas",
+        "zeromcp_token",
+        "enterprise_sql_connector",
+        "solo_local_pack",
+    ),
+    "zeroleak": ("zeroleak_v2",),
+    "zeroloop": ("audit_outbox_v2",),
+    "agenttrace": ("otlp_exporter_v2",),
+    "zeroguard": ("killswitch_v2", "sandbox_v2"),
+    "hypergate": (
+        "retention_policy",
+        "egress_policy",
+        "gateway_v2",
+        "budget_v2",
+        "webhook_worker_v2",
+        "ast_code_graph",
+    ),
+}
+
+
 def load_zerostack() -> Dict[str, Any]:
     """
     Imports and returns references to all six core modules.
@@ -62,7 +87,7 @@ def load_zerostack() -> Dict[str, Any]:
     loaded_modules: Dict[str, Any] = {}
     missing = []
 
-    for name in ["zeromcp", "hypergate", "zeroleak", "zeroloop", "agenttrace", "zeroguard"]:
+    for name in ["zeromcp", "zeroleak", "zeroloop", "agenttrace", "zeroguard", "hypergate"]:
         resolved_path = None
         for candidate_set in PACKAGE_PATHS:
             cand = candidate_set.get(name)
@@ -71,8 +96,19 @@ def load_zerostack() -> Dict[str, Any]:
                 break
 
         if not resolved_path:
-            missing.append(name)
-            continue
+            try:
+                mod = importlib.import_module(name)
+                for sub in _PACKAGE_SUBMODULE_ALIASES.get(name, ()):
+                    if sub not in sys.modules:
+                        try:
+                            sys.modules[sub] = importlib.import_module(f"{name}.{sub}")
+                        except ImportError:
+                            pass
+                loaded_modules[name] = mod
+                continue
+            except Exception:
+                missing.append(name)
+                continue
 
         cand_str = str(resolved_path)
         if cand_str not in sys.path:

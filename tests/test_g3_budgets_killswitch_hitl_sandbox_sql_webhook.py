@@ -851,7 +851,7 @@ class GateG3TestSuite(unittest.TestCase):
             SUITE_DIR / "zerostack" / "hitl_runtime.py",
         ]
         allowed_local = {
-            "budget_v2", "ecosystem_loader", "zeromcp_identity", "zeromcp_jcs",
+            "budget_v2", "ecosystem_loader", "zeromcp", "zeromcp_identity", "zeromcp_jcs",
             "zeromcp_registry", "zerostack", "zeroleak", "zeroguard", "hypergate",
         }
         stdlib = set(sys.stdlib_module_names)

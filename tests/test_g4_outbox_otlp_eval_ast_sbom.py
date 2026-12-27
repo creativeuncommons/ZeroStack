@@ -474,7 +474,7 @@ class TestG4SBOMAndZeroDeps(unittest.TestCase):
 
     def test_g4_modules_zero_third_party_imports(self):
         stdlib = set(getattr(sys, "stdlib_module_names", set())) | {"__future__"}
-        allowed_local = {"ecosystem_loader", "zeromcp_jcs", "zeroleak_v2", "budget_v2", "enterprise_sql_connector", "zerostack"}
+        allowed_local = {"ecosystem_loader", "zeromcp", "zeromcp_jcs", "zeroleak_v2", "budget_v2", "enterprise_sql_connector", "zerostack"}
         targets = [
             PROJECTS_DIR / "ZeroLoop" / "zeroloop-py" / "audit_outbox_v2.py",
             PROJECTS_DIR / "AgentTrace" / "agenttrace-py" / "otlp_exporter_v2.py",

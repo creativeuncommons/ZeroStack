@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "creativeuncommons-zerostack"
-version = "1.1.0"
+version = "2.0.0"
 authors = [
-    { name = "CreativeUnCommons Engineering", email = "oss@creativeuncommons.org" }
+    { name = "J.C. Van Ocker", email = "jc@creativeuncommonssoftware.com" }
 ]
 description = "Zero-Dependency Enterprise Agent Infrastructure: PII Firewall, Deterministic Policy Engine (ZeroGuard), BM25 Tool Pruning, MCP Server, Durable WAL Loops, and W3C Tracing."
 readme = "README.md"
@@ -32,12 +32,15 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/creativeuncommons/ZeroStack"
+Homepage = "https://creativeuncommonssoftware.com/zerostack/"
 Repository = "https://github.com/creativeuncommons/ZeroStack.git"
 Issues = "https://github.com/creativeuncommons/ZeroStack/issues"
 
 [project.scripts]
 zerostack = "zerostack.cli:main"
+
+[tool.setuptools]
+py-modules = ["ecosystem_loader", "zerostack_loader"]
 
 [tool.setuptools.packages.find]
 where = ["."]
