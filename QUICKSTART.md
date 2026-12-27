@@ -116,6 +116,38 @@ def execute_bank_transfer(client_email: str, amount: float) -> str:
 
 ---
 
+## ⏱️ Track 3: v2.0 Gate G3 Enterprise Controls (Multi-DB SQL, BudgetLedgerV2, Killswitch & HITL)
+
+```python
+from zerostack import (
+    BudgetLedgerV2,
+    EnterpriseSQLConnector,
+    SQLiteReadOnlyAdapter,
+    AgentContainerProfile,
+)
+
+# 1. Atomic integer micro-dollar budgets (SQLite WAL or PostgresBudgetBackend)
+ledger = BudgetLedgerV2("./state/budget.db", single_coordinator=True)
+ledger.configure_scope("team", "analytics", 5_000_000)  # $5.00
+res = ledger.reserve({"team": "analytics"}, 25_000)     # $0.025
+ledger.mark_dispatched(res.reservation_id)
+ledger.settle(res.reservation_id, 18_400)
+
+# 2. Multi-dialect read-only SQL (Snowflake, BigQuery, Databricks, Postgres, Redshift, MySQL, MSSQL, Oracle, DuckDB, SQLite)
+sql = EnterpriseSQLConnector(SQLiteReadOnlyAdapter("./data/ro.db", allowed_root="./data"))
+rows = sql.query("SELECT id, region FROM orders LIMIT 25")
+
+# 3. Hardened credential-free container launch args (Docker / gVisor)
+docker_args = AgentContainerProfile(image="zerostack/worker:2.0", runtime="runsc").build_docker_args()
+```
+
+Run the enhanced 7-battery security & multi-DB vulnerability gauntlet locally (0 CU):
+```bash
+python3 benchmarks/v2_security_gauntlet.py
+```
+
+---
+
 ## ⏱️ Track 2: Enterprise 5-Minute "Clone & Run" Walkthrough
 
 ### 1. Requirements & Pre-Flight Verification

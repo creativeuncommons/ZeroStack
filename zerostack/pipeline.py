@@ -295,6 +295,13 @@ class ZeroStackPipeline:
         self._guard = None
         self._init_guard()
 
+        # Fail-closed BYOK guard (refuses startup if required without vetted provider)
+        from zerostack.byok import BYOKGuard
+        self.byok_guard = BYOKGuard(
+            required=bool(self.config.byok_required),
+            provider=self.config.byok_provider,
+        )
+
     def flush(self, timeout: float = 5.0) -> bool:
         """Flushes buffered telemetry spans to persistent storage."""
         if hasattr(self, "tracer") and self.tracer is not None:
@@ -415,10 +422,12 @@ class ZeroStackPipeline:
         self._init_guard()
         return self
 
-    def session(self, session_id: Optional[str] = None) -> ZeroStackSession:
+    def session(self, session_id: Optional[str] = None, identity: Optional[Any] = None) -> ZeroStackSession:
         """Creates an execution context for an individual multi-turn agent interaction."""
         sid = session_id or f"session_{uuid.uuid4().hex[:12]}"
-        return ZeroStackSession(self, sid)
+        sess = ZeroStackSession(self, sid)
+        sess.identity = identity
+        return sess
 
     def execute_turn(
         self,

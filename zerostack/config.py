@@ -45,6 +45,9 @@ class EnterpriseConfig:
     policy_rules: List[zeroguard.PolicyRule] = field(default_factory=list)
     policy_path: Optional[str] = None
     block_surrogate_egress_tools: List[str] = field(default_factory=list)
+    byok_required: bool = False
+    byok_provider: Optional[Any] = None
+    deployment_profile: str = "Solo/Local"
 
     @classmethod
     def from_env(cls) -> "EnterpriseConfig":

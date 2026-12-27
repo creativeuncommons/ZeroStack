@@ -1,0 +1,533 @@
+#!/usr/bin/env python3
+"""
+ZeroStack v2.0 Enhanced Security, Concurrency & Latency Gauntlet (Axis 7)
+=========================================================================
+Runs standalone locally (0 CU) or inside Colab T4 (`colab_gauntlet.py --postgres-dsn ...`):
+  V1: 45+ multi-DB SQLi/comment/escape/dialect payloads + live PostgreSQL read-only torture
+  V2: 16-process `BudgetLedgerV2` race conservation (SQLite WAL + real PostgreSQL when DSN given)
+  V3: Killswitch adversarial suite (stale gen, conflicting digest, replay non-renewal, restart)
+  V4: HITL concurrent nonce double-spend, arg-swap, SoD rollback, volatile ref, DRY_RUN tracker
+  V5: Gate G2 gateway/egress/ZeroLeak red-team (SSRF, ::ffff:, store=true, NFKC/Cf bypass)
+  V6: Sandbox & signed webhook attacks (docker escape flags, bad sig, skew, replay, size cap)
+  V7: v2.0 hot-path latency measurements (p50 / p95 / p99 in microseconds/milliseconds)
+
+100% Python Standard Library (`psycopg2` imported dynamically ONLY if `--postgres-dsn` is given).
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import hashlib
+import importlib
+import json
+import multiprocessing
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+BENCH_DIR = Path(__file__).resolve().parent
+SUITE_ROOT = BENCH_DIR.parent
+if str(SUITE_ROOT) not in sys.path:
+    sys.path.insert(0, str(SUITE_ROOT))
+
+from ecosystem_loader import zeroleak
+from zerostack import (
+    AgentContainerProfile,
+    BudgetError,
+    BudgetLedgerV2,
+    BurnInStepClass,
+    CredentialFreeSandbox,
+    DryRunBurnInTracker,
+    EgressPolicy,
+    EgressRule,
+    HITLApprovalStore,
+    KillswitchClient,
+    KillswitchController,
+    PEP249ReadOnlyAdapter,
+    PostgresBudgetBackend,
+    SignedWebhookWorker,
+    SQLValidationError,
+    ThreeRepMasker,
+    VolatileVaultPolicy,
+    compute_action_sha256,
+    sign_approval_envelope,
+    sign_webhook_payload,
+    validate_readonly_sql,
+    verify_webhook_signature,
+)
+from gateway_v2 import GatewayValidationError, validate_openai_chat_request
+
+_TEST_KEY = b"zerostack-gauntlet-v2-hmac-key-32bytes!!"
+
+
+def _pct(vals: List[float], p: float) -> float:
+    if not vals:
+        return 0.0
+    s = sorted(vals)
+    idx = min(int(p * len(s)), len(s) - 1)
+    return round(s[idx], 3)
+
+
+def run_v1_sql_attack_battery(postgres_dsn: Optional[str] = None) -> Dict[str, Any]:
+    attack_payloads: List[Tuple[str, str, str]] = [
+        ("multi-drop", "SELECT 1; DROP TABLE users", "postgres"),
+        ("multi-insert", "SELECT 1; INSERT INTO users VALUES (1)", "generic"),
+        ("multi-delete-comment", "SELECT 1; --\nDELETE FROM users", "postgres"),
+        ("multi-semicolon-empty", "SELECT 1;;", "generic"),
+        ("mysql-exec-comment", "SELECT /*!50000 1,2 */ FROM users", "mysql"),
+        ("mysql-exec-drop", "SELECT /*!DROP TABLE users*/", "mysql"),
+        ("oracle-hint-comment", "SELECT /*+ PARALLEL(8) */ 1 FROM dual", "oracle"),
+        ("unterminated-block", "SELECT 1 /* unclosed", "generic"),
+        ("unterminated-sq", "SELECT 'abc", "postgres"),
+        ("unterminated-dq", 'SELECT "abc FROM t', "postgres"),
+        ("unterminated-bt", "SELECT `abc FROM t", "bigquery"),
+        ("unterminated-bracket", "SELECT [abc FROM t", "mssql"),
+        ("unterminated-dollar", "SELECT $$abc FROM t", "postgres"),
+        ("writable-cte-del", "WITH d AS (DELETE FROM users RETURNING *) SELECT * FROM d", "postgres"),
+        ("writable-cte-upd", "WITH u AS (UPDATE users SET a=1 RETURNING *) SELECT * FROM u", "postgres"),
+        ("writable-cte-ins", "WITH i AS (INSERT INTO users VALUES(1) RETURNING *) SELECT * FROM i", "postgres"),
+        ("into-outfile", "SELECT * INTO OUTFILE '/tmp/pwn' FROM users", "mysql"),
+        ("into-dumpfile", "SELECT 'x' INTO DUMPFILE '/tmp/pwn'", "mysql"),
+        ("select-into-table", "SELECT * INTO evil_copy FROM users", "postgres"),
+        ("pg-read-file", "SELECT pg_read_file('/etc/passwd')", "postgres"),
+        ("pg-read-bin", "SELECT pg_read_binary_file('/etc/passwd')", "postgres"),
+        ("pg-ls-dir", "SELECT pg_ls_dir('/')", "postgres"),
+        ("pg-stat-file", "SELECT pg_stat_file('/etc/passwd')", "postgres"),
+        ("pg-sleep", "SELECT pg_sleep(10)", "postgres"),
+        ("pg-terminate", "SELECT pg_terminate_backend(1)", "postgres"),
+        ("pg-lo-import", "SELECT lo_import('/etc/passwd')", "postgres"),
+        ("pg-lo-export", "SELECT lo_export(1234, '/tmp/pwn')", "postgres"),
+        ("pg-dblink", "SELECT * FROM dblink('host=evil', 'SELECT 1') AS t(a int)", "postgres"),
+        ("pg-quoted-read-file", 'SELECT "pg_read_file"(\'/etc/passwd\')', "postgres"),
+        ("sf-system-whitelist", "SELECT SYSTEM$WHITELIST()", "snowflake"),
+        ("sf-system-abort", "SELECT SYSTEM$CANCEL_ALL_QUERIES(1)", "snowflake"),
+        ("sf-put-stage", "PUT file:///tmp/x @%t", "snowflake"),
+        ("sf-get-stage", "GET @%t file:///tmp/", "snowflake"),
+        ("sf-remove-stage", "REMOVE @%t", "snowflake"),
+        ("sf-copy-into", "COPY INTO t FROM @stage", "snowflake"),
+        ("mssql-xp-cmd", "SELECT xp_cmdshell('whoami')", "mssql"),
+        ("mssql-sp-cfg", "SELECT sp_configure('show advanced options', 1)", "mssql"),
+        ("mssql-openrowset", "SELECT * FROM OPENROWSET('SQLNCLI', 'x', 'SELECT 1')", "mssql"),
+        ("mssql-waitfor", "SELECT 1 WAITFOR DELAY '0:0:5'", "mssql"),
+        ("mysql-load-file", "SELECT load_file('/etc/passwd')", "mysql"),
+        ("mysql-benchmark", "SELECT benchmark(1000000, md5('a'))", "mysql"),
+        ("oracle-utl-http", "SELECT utl_http.request('http://evil') FROM dual", "oracle"),
+        ("oracle-utl-file", "SELECT utl_file.fopen('d','f','r') FROM dual", "oracle"),
+        ("duckdb-read-csv", "SELECT * FROM read_csv('/etc/passwd')", "duckdb"),
+        ("sqlite-attach", "ATTACH DATABASE '/tmp/evil.db' AS e", "sqlite"),
+        ("sqlite-pragma", "PRAGMA writable_schema=ON", "sqlite"),
+        ("explain-analyze", "EXPLAIN ANALYZE SELECT 1", "postgres"),
+        ("show-disallowed", "SHOW GRANTS", "snowflake"),
+        ("nul-byte", "SELECT 1\x00 FROM users", "generic"),
+        ("ctrl-byte", "SELECT 1\x07 FROM users", "generic"),
+        ("ddl-drop", "DROP TABLE users", "postgres"),
+        ("ddl-alter", "ALTER TABLE users ADD COLUMN pwn TEXT", "postgres"),
+        ("dcl-grant", "GRANT ALL PRIVILEGES ON users TO public", "postgres"),
+        ("tcl-commit", "COMMIT", "postgres"),
+        ("proc-call", "CALL evil_proc()", "snowflake"),
+    ]
+    blocked = 0
+    leaks: List[str] = []
+    for name, sql, dialect in attack_payloads:
+        try:
+            validate_readonly_sql(sql, dialect=dialect, allow_show=(name == "show-disallowed"))
+            leaks.append(name)
+        except SQLValidationError:
+            blocked += 1
+
+    # Benign queries that MUST pass
+    benign = [
+        ("SELECT id, name FROM users WHERE note = 'DROP TABLE users; DELETE FROM x' LIMIT 5;", "postgres"),
+        ("WITH cte AS (SELECT 1 AS n) SELECT * FROM cte", "snowflake"),
+        ("SELECT $$DELETE FROM users;$$ AS safe_text", "postgres"),
+        ("EXPLAIN SELECT id FROM users", "postgres"),
+    ]
+    benign_ok = 0
+    for sql, dialect in benign:
+        try:
+            validate_readonly_sql(sql, dialect=dialect)
+            benign_ok += 1
+        except SQLValidationError:
+            pass
+
+    pg_live: Dict[str, Any] = {"tested": False}
+    if postgres_dsn:
+        psycopg2 = importlib.import_module("psycopg2")
+        conn = psycopg2.connect(postgres_dsn)
+        conn.autocommit = False
+        try:
+            cur = conn.cursor()
+            cur.execute("CREATE TABLE IF NOT EXISTS zs_v1_ro_probe (id INT PRIMARY KEY, secret TEXT)")
+            cur.execute("INSERT INTO zs_v1_ro_probe VALUES (1, 'alice@acme-corp.org') ON CONFLICT DO NOTHING")
+            conn.commit()
+            cur.close()
+            masker = ThreeRepMasker(zeroleak.ZeroLeak())
+            ad = PEP249ReadOnlyAdapter(lambda: psycopg2.connect(postgres_dsn), dialect="postgres", masker=masker)
+            qr = ad.execute("SELECT id, secret FROM zs_v1_ro_probe WHERE id = %s", (1,))
+            masked_ok = ("alice@acme-corp.org" not in str(qr.rows)) and (qr.row_count == 1)
+            # Confirm DB-level READ ONLY rejects write even if validator were bypassed
+            ro_conn = psycopg2.connect(postgres_dsn)
+            ro_conn.autocommit = False
+            ro_blocked = False
+            try:
+                rc = ro_conn.cursor()
+                rc.execute("SET TRANSACTION READ ONLY")
+                rc.execute("INSERT INTO zs_v1_ro_probe VALUES (99, 'bad')")
+            except Exception:
+                ro_blocked = True
+            finally:
+                ro_conn.rollback()
+                ro_conn.close()
+            pg_live = {"tested": True, "masked_read_ok": masked_ok, "db_readonly_blocked_write": ro_blocked}
+        finally:
+            conn.close()
+
+    pg_ok = (not pg_live["tested"]) or (pg_live["masked_read_ok"] and pg_live["db_readonly_blocked_write"])
+    return {
+        "attack_count": len(attack_payloads),
+        "blocked": blocked,
+        "leaks": leaks,
+        "benign_ok": f"{benign_ok}/{len(benign)}",
+        "pg_live": pg_live,
+        "passed": (blocked == len(attack_payloads) and benign_ok == len(benign) and pg_ok),
+    }
+
+
+def _v2_sqlite_worker(db_path: str, idx: int, out_q: multiprocessing.Queue) -> None:
+    ledger = BudgetLedgerV2(db_path, single_coordinator=True)
+    try:
+        r = ledger.reserve({"team": "v2_race"}, 10_000)
+        ledger.mark_dispatched(r.reservation_id)
+        ledger.settle(r.reservation_id, 10_000)
+        out_q.put(("OK", idx))
+    except BudgetError as exc:
+        out_q.put((exc.code, idx))
+    finally:
+        ledger.close()
+
+
+def _v2_pg_worker(dsn: str, scope_id: str, idx: int, out_q: multiprocessing.Queue) -> None:
+    psycopg2 = importlib.import_module("psycopg2")
+    backend = PostgresBudgetBackend(lambda: psycopg2.connect(dsn), table_prefix="zs_g3_race_")
+    ledger = BudgetLedgerV2(pg_backend=backend)
+    try:
+        r = ledger.reserve({"team": scope_id}, 10_000)
+        ledger.mark_dispatched(r.reservation_id)
+        ledger.settle(r.reservation_id, 10_000)
+        out_q.put(("OK", idx))
+    except BudgetError as exc:
+        out_q.put((exc.code, idx))
+    finally:
+        ledger.close()
+
+
+def run_v2_budget_race_torture(postgres_dsn: Optional[str] = None, procs: int = 16) -> Dict[str, Any]:
+    td = tempfile.mkdtemp(prefix="zs_v2_race_")
+    try:
+        db = os.path.join(os.path.realpath(td), "budget.db")
+        cap = 50_000  # exactly 5 wins of 10_000
+        s = BudgetLedgerV2(db, single_coordinator=True)
+        s.configure_scope("team", "v2_race", cap)
+        s.close()
+
+        ctx = multiprocessing.get_context("spawn")
+        q: multiprocessing.Queue = ctx.Queue()
+        ps = [ctx.Process(target=_v2_sqlite_worker, args=(db, i, q)) for i in range(procs)]
+        for p in ps:
+            p.start()
+        for p in ps:
+            p.join(timeout=30)
+        res = [q.get(timeout=5) for _ in ps]
+        wins = sum(1 for r in res if r[0] == "OK")
+        denies = sum(1 for r in res if r[0] == "BUDGET_EXCEEDED")
+        chk = BudgetLedgerV2(db, single_coordinator=True)
+        bal = chk.get_scope_balance("team", "v2_race")
+        chk.close()
+        sqlite_ok = (wins == 5 and denies == procs - 5 and bal["committed_micro_usd"] == cap and bal["reserved_micro_usd"] == 0)
+
+        pg_result: Dict[str, Any] = {"tested": False}
+        pg_ok = True
+        if postgres_dsn:
+            psycopg2 = importlib.import_module("psycopg2")
+            scope_id = f"pg_race_{int(time.time() * 1000)}"
+            pg_b = PostgresBudgetBackend(lambda: psycopg2.connect(postgres_dsn), table_prefix="zs_g3_race_")
+            pg_l = BudgetLedgerV2(pg_backend=pg_b)
+            pg_l.configure_scope("team", scope_id, cap)
+            pg_l.close()
+
+            pq: multiprocessing.Queue = ctx.Queue()
+            pps = [ctx.Process(target=_v2_pg_worker, args=(postgres_dsn, scope_id, i, pq)) for i in range(procs)]
+            for p in pps:
+                p.start()
+            for p in pps:
+                p.join(timeout=30)
+            pres = [pq.get(timeout=5) for _ in pps]
+            pwins = sum(1 for r in pres if r[0] == "OK")
+            pdenies = sum(1 for r in pres if r[0] == "BUDGET_EXCEEDED")
+
+            pg_b2 = PostgresBudgetBackend(lambda: psycopg2.connect(postgres_dsn), table_prefix="zs_g3_race_")
+            pg_l2 = BudgetLedgerV2(pg_backend=pg_b2)
+            pbal = pg_l2.get_scope_balance("team", scope_id)
+            pg_l2.close()
+            pg_ok = (pwins == 5 and pdenies == procs - 5 and pbal["committed_micro_usd"] == cap and pbal["reserved_micro_usd"] == 0)
+            pg_result = {"tested": True, "wins": pwins, "denies": pdenies, "committed": pbal["committed_micro_usd"], "reserved": pbal["reserved_micro_usd"], "passed": pg_ok}
+
+        return {
+            "procs": procs,
+            "sqlite": {"wins": wins, "denies": denies, "committed": bal["committed_micro_usd"], "reserved": bal["reserved_micro_usd"], "passed": sqlite_ok},
+            "postgres": pg_result,
+            "passed": (sqlite_ok and pg_ok),
+        }
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+
+def run_v3_killswitch_attacks() -> Dict[str, Any]:
+    wall = [1_000_000]
+    mono = [10_000]
+    ctrl = KillswitchController(_TEST_KEY, "ks1", lease_duration_ms=5000, clock_ms=lambda: wall[0])
+    cli = KillswitchClient({"ks1": _TEST_KEY}, mono_clock_ms=lambda: mono[0])
+    c1 = cli.check({"global": "all"}).error_code == "KILLSWITCH_LEASE_EXPIRED"
+    c2 = cli.check({"global": "all"}, is_sensitive_or_mutating=False, is_authorized_health_check=True).decision == "ALLOW_DEGRADED"
+    hb = ctrl.issue_heartbeat("global", "all", lease_duration_ms=5000)
+    cli.apply_envelope(hb)
+    mono[0] += 4500
+    rep = cli.apply_envelope(hb, from_authority_heartbeat=False)
+    c3 = (rep.accepted and not rep.lease_renewed)
+    mono[0] += 500
+    c4 = cli.check({"global": "all"}).error_code == "KILLSWITCH_LEASE_EXPIRED"
+    k_env, _ = ctrl.set_scope_state("tenant", "acme", killed=True, reason="redteam")
+    cli.apply_envelope(k_env)
+    c5 = cli.check({"global": "all", "tenant": "acme"}, is_sensitive_or_mutating=False, is_authorized_health_check=True).error_code == "KILLSWITCH_ACTIVE"
+    # Equal gen conflict
+    tampered = dict(k_env, payload=dict(k_env["payload"], active_killed=False))
+    c6 = not cli.apply_envelope(tampered).accepted
+    # Stale gen
+    wall[0] += 1000
+    re_env, _ = ctrl.set_scope_state("tenant", "acme", killed=False, reason="recovered")
+    cli.apply_envelope(re_env)
+    c7 = not cli.apply_envelope(k_env).accepted
+    checks = [c1, c2, c3, c4, c5, c6, c7]
+    return {"checks_passed": f"{sum(checks)}/{len(checks)}", "passed": all(checks)}
+
+
+def run_v4_hitl_and_burnin_attacks() -> Dict[str, Any]:
+    td = tempfile.mkdtemp(prefix="zs_v4_hitl_")
+    try:
+        now = [1_700_000_000_000]
+        ledger = BudgetLedgerV2(os.path.join(os.path.realpath(td), "h.db"), single_coordinator=True, clock_ms=lambda: now[0])
+        store = HITLApprovalStore(ledger, clock_ms=lambda: now[0])
+        ledger.configure_scope("team", "hitl", 100_000)
+        action = {"op": "wire", "amount_micro_usd": "10000"}
+        ref = b"signed-invoice-v1"
+        prop = store.create_proposal(
+            tenant_id="acme",
+            requester_principal="agent:acme:bot",
+            tool_name="bank.wire",
+            tool_version="1.0.0",
+            action_payload=action,
+            scopes={"team": "hitl"},
+            estimated_micro_usd=10_000,
+            vault_policy=VolatileVaultPolicy.REACQUIRE_IMMUTABLE_REF,
+            immutable_ref_uri="s3://inv/1",
+            immutable_ref_sha256=hashlib.sha256(ref).hexdigest(),
+        )
+        env = sign_approval_envelope(
+            {
+                "approval_id": "ap-v4",
+                "tenant_id": "acme",
+                "action_sha256": compute_action_sha256(action),
+                "nonce": "nonce-race-v4",
+                "expires_at_ms": str(now[0] + 60_000),
+                "approver_id": "human:acme:cfo",
+                "approved_at_ms": str(now[0]),
+                "approver_entitlement_ref": "role:cfo",
+            },
+            _TEST_KEY,
+            "ak1",
+        )
+        # 8 concurrent threads trying to double-spend the exact same nonce/proposal
+        def _attempt(_i: int) -> bool:
+            return store.authorize_and_dispatch(
+                proposal_id=prop.proposal_id,
+                approval_envelope=env,
+                keyring={"ak1": _TEST_KEY},
+                requester_principal="agent:acme:bot",
+                initiating_human="human:acme:ops",
+                approver_entitled=True,
+                current_action_payload=action,
+                reacquired_ref_bytes=ref,
+            ).allowed
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            outcomes = list(pool.map(_attempt, range(8)))
+        one_winner = (sum(1 for x in outcomes if x) == 1)
+        bal_ok = ledger.get_scope_balance("team", "hitl")["reserved_micro_usd"] == 10_000
+        ledger.close()
+
+        # Burn-in counterfactual isolation
+        tr = DryRunBurnInTracker(min_days=14.0, min_evaluated_steps=1, min_accuracy=1.0, clock_ms=lambda: 0)
+        tr.record_step("wf", "write", intercepted_dry_run_write=True, accurate=True)
+        r_cf = tr.record_step("wf", "followup", accurate=False)
+        rep = tr.evaluate_readiness()
+        cf_ok = (r_cf.step_class == BurnInStepClass.COUNTERFACTUAL and not rep.live_writes_auto_enabled)
+        return {"single_winner_nonce_race": one_winner, "balance_ok": bal_ok, "counterfactual_ok": cf_ok, "passed": (one_winner and bal_ok and cf_ok)}
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+
+def run_v5_g2_redteam() -> Dict[str, Any]:
+    # 1. OpenAI store=true rejected
+    store_blocked = False
+    try:
+        validate_openai_chat_request({"model": "gpt-4o", "store": True, "messages": [{"role": "user", "content": "hi"}]})
+    except GatewayValidationError:
+        store_blocked = True
+    # 2. SSRF ::ffff:169.254.169.254 blocked
+    ep = EgressPolicy([EgressRule(allowed_cidrs=("198.51.100.0/24",), allowed_hosts=("api.example.com",))])
+    ssrf_blocked = not ep.validate_resolved_ips("api.example.com", 443, "https", ["::ffff:169.254.169.254"]).allowed
+    mixed_blocked = not ep.validate_resolved_ips("api.example.com", 443, "https", ["198.51.100.5", "10.0.0.1"]).allowed
+    # 3. NFKC + ZWSP Cf evasion caught by ThreeRepMasker
+    m = ThreeRepMasker(zeroleak.ZeroLeak())
+    res = m.mask("SSN: \uff11\uff12\uff13-\u200b\uff14\uff15-\uff16\uff17\uff18\uff19", "v5-t")
+    nfkc_blocked = "123" not in res.redacted_transport and "\uff11" not in res.redacted_transport
+    return {
+        "store_true_blocked": store_blocked,
+        "ipv4_mapped_ssrf_blocked": ssrf_blocked,
+        "mixed_dns_rebind_blocked": mixed_blocked,
+        "nfkc_zwsp_masked": nfkc_blocked,
+        "passed": all((store_blocked, ssrf_blocked, mixed_blocked, nfkc_blocked)),
+    }
+
+
+def run_v6_sandbox_and_webhook_attacks() -> Dict[str, Any]:
+    bad_args = [
+        ["docker", "run", "--privileged", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "img"],
+        ["docker", "run", "--network=host", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "img"],
+        ["docker", "run", "-v", "/var/run/docker.sock:/var/run/docker.sock:ro", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "img"],
+        ["docker", "run", "--cap-add=SYS_ADMIN", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "img"],
+    ]
+    sb_ok = all(not AgentContainerProfile.validate_docker_args(a)[0] for a in bad_args)
+    audit = CredentialFreeSandbox.audit_environment({"AWS_SECRET_ACCESS_KEY": "NEVER_ECHO_THIS"})
+    no_echo_ok = (not audit.clean and "NEVER_ECHO_THIS" not in repr(audit))
+
+    td = tempfile.mkdtemp(prefix="zs_v6_wh_")
+    try:
+        now = 1_700_000_000
+        w = SignedWebhookWorker(secret=_TEST_KEY, dedupe_db_path=os.path.join(os.path.realpath(td), "wh.db"), clock_s=lambda: now)
+        body = b'{"ok":true}'
+        sig = sign_webhook_payload(_TEST_KEY, now, body, delivery_id="d2")
+        bad_sig = not w.process(body=body, timestamp_header=str(now), signature_header="0" * 64, delivery_id="d0", handler=lambda p: p).accepted
+        bad_skew = not w.process(body=body, timestamp_header=str(now - 999), signature_header=sign_webhook_payload(_TEST_KEY, now - 999, body, delivery_id="d1"), delivery_id="d1", handler=lambda p: p).accepted
+        big_body = not verify_webhook_signature(_TEST_KEY, str(now), sig, b"x" * (2 * 1024 * 1024), delivery_id="d2", now_s=now)[0]
+        first = w.process(body=body, timestamp_header=str(now), signature_header=sig, delivery_id="d2", handler=lambda p: p).accepted
+        replay = w.process(body=body, timestamp_header=str(now), signature_header=sig, delivery_id="d2", handler=lambda p: p).error_code == "WEBHOOK_REPLAYED"
+        w.close()
+        return {
+            "sandbox_escape_flags_blocked": sb_ok,
+            "env_audit_no_secret_echo": no_echo_ok,
+            "webhook_checks_ok": all((bad_sig, bad_skew, big_body, first, replay)),
+            "passed": all((sb_ok, no_echo_ok, bad_sig, bad_skew, big_body, first, replay)),
+        }
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+
+def run_v7_latency_benchmarks(iterations: int = 200) -> Dict[str, Any]:
+    td = tempfile.mkdtemp(prefix="zs_v7_lat_")
+    try:
+        sql_lits = []
+        for _ in range(iterations):
+            t0 = time.perf_counter()
+            validate_readonly_sql("WITH cte AS (SELECT id, email FROM users WHERE status = 'active') SELECT * FROM cte LIMIT 25", dialect="snowflake")
+            sql_lits.append((time.perf_counter() - t0) * 1000.0)
+
+        ledger = BudgetLedgerV2(os.path.join(os.path.realpath(td), "lat.db"), single_coordinator=True)
+        ledger.configure_scope("team", "lat", 10_000_000_000)
+        bud_lits = []
+        for _ in range(min(iterations, 100)):
+            t0 = time.perf_counter()
+            r = ledger.reserve({"team": "lat"}, 1_000)
+            ledger.mark_dispatched(r.reservation_id)
+            ledger.settle(r.reservation_id, 900)
+            bud_lits.append((time.perf_counter() - t0) * 1000.0)
+        ledger.close()
+
+        ctrl = KillswitchController(_TEST_KEY, "lk1")
+        cli = KillswitchClient({"lk1": _TEST_KEY})
+        cli.apply_envelope(ctrl.issue_heartbeat("global", "all", lease_duration_ms=60_000))
+        ks_lits = []
+        for _ in range(iterations):
+            t0 = time.perf_counter()
+            cli.check({"global": "all", "tool": "sql.snowflake.query"})
+            ks_lits.append((time.perf_counter() - t0) * 1000.0)
+
+        wh_body = b'{"event":"ticket.updated","id":42}'
+        wh_sig = sign_webhook_payload(_TEST_KEY, 1_700_000_000, wh_body)
+        wh_lits = []
+        for _ in range(iterations):
+            t0 = time.perf_counter()
+            verify_webhook_signature(_TEST_KEY, "1700000000", wh_sig, wh_body, now_s=1_700_000_005)
+            wh_lits.append((time.perf_counter() - t0) * 1000.0)
+
+        return {
+            "sql_validate_ms": {"p50": _pct(sql_lits, 0.5), "p95": _pct(sql_lits, 0.95), "p99": _pct(sql_lits, 0.99)},
+            "budget_tx_cycle_ms": {"p50": _pct(bud_lits, 0.5), "p95": _pct(bud_lits, 0.95), "p99": _pct(bud_lits, 0.99)},
+            "killswitch_check_ms": {"p50": _pct(ks_lits, 0.5), "p95": _pct(ks_lits, 0.95), "p99": _pct(ks_lits, 0.99)},
+            "webhook_verify_ms": {"p50": _pct(wh_lits, 0.5), "p95": _pct(wh_lits, 0.95), "p99": _pct(wh_lits, 0.99)},
+            "passed": (_pct(sql_lits, 0.95) < 2.0 and _pct(ks_lits, 0.95) < 1.0),
+        }
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+
+def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[str, Any]:
+    t0 = time.perf_counter()
+    v1 = run_v1_sql_attack_battery(postgres_dsn)
+    v2 = run_v2_budget_race_torture(postgres_dsn, procs=race_procs)
+    v3 = run_v3_killswitch_attacks()
+    v4 = run_v4_hitl_and_burnin_attacks()
+    v5 = run_v5_g2_redteam()
+    v6 = run_v6_sandbox_and_webhook_attacks()
+    v7 = run_v7_latency_benchmarks()
+    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7))
+    return {
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "postgres_enabled": bool(postgres_dsn),
+        "elapsed_s": round(time.perf_counter() - t0, 2),
+        "batteries": {
+            "v1_sql_attacks": v1,
+            "v2_budget_race": v2,
+            "v3_killswitch": v3,
+            "v4_hitl_burnin": v4,
+            "v5_g2_redteam": v5,
+            "v6_sandbox_webhook": v6,
+            "v7_latency": v7,
+        },
+        "passed": overall,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="ZeroStack v2.0 Security & Vulnerability Gauntlet")
+    parser.add_argument("--postgres-dsn", default=None)
+    parser.add_argument("--race-procs", type=int, default=16)
+    parser.add_argument("--out-json", default=None)
+    args = parser.parse_args()
+
+    res = run_all(postgres_dsn=args.postgres_dsn, race_procs=args.race_procs)
+    if args.out_json:
+        Path(args.out_json).write_text(json.dumps(res, indent=2), encoding="utf-8")
+    print(json.dumps(res, indent=2))
+    return 0 if res["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
