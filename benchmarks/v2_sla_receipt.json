@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "zerostack_version": "2.0.0",
+  "metadata": {
+    "timestamp_utc": "2026-12-27T13:47:51Z",
+    "platform": "Darwin arm64",
+    "python_version": "3.12.2",
+    "sqlite_version": "3.45.1",
+    "cpu_count": 12
+  },
+  "tier1_v11_composite": {
+    "n": 300,
+    "p50_ms": 0.5416,
+    "p95_ms": 0.813,
+    "p99_ms": 1.5279,
+    "max_ms": 3.0516,
+    "sla_p95_limit_ms": 5.0,
+    "sla_passed": true
+  },
+  "tier2_v20_split": {
+    "local_enforcement": {
+      "sql_readonly_validate": {
+        "n": 500,
+        "p50_ms": 0.0144,
+        "p95_ms": 0.0152,
+        "p99_ms": 0.0352,
+        "max_ms": 0.0589
+      },
+      "killswitch_lease_check": {
+        "n": 500,
+        "p50_ms": 0.0015,
+        "p95_ms": 0.0016,
+        "p99_ms": 0.0018,
+        "max_ms": 0.0072
+      },
+      "webhook_hmac_verify": {
+        "n": 500,
+        "p50_ms": 0.0029,
+        "p95_ms": 0.0031,
+        "p99_ms": 0.0037,
+        "max_ms": 0.0078
+      },
+      "zeroleak_3rep_mask": {
+        "n": 500,
+        "p50_ms": 0.0715,
+        "p95_ms": 0.0997,
+        "p99_ms": 0.1796,
+        "max_ms": 0.9107
+      }
+    },
+    "persistent_sqlite_full_fsync": {
+      "budget_reserve_dispatch_settle_3tx": {
+        "n": 80,
+        "p50_ms": 11.9732,
+        "p95_ms": 14.9657,
+        "p99_ms": 15.1043,
+        "max_ms": 16.0191
+      },
+      "paired_audit_outbox_append_1tx": {
+        "n": 80,
+        "p50_ms": 4.1017,
+        "p95_ms": 5.1189,
+        "p99_ms": 5.1516,
+        "max_ms": 8.9855
+      }
+    }
+  },
+  "tier3_concurrency": {
+    "local_enforcement": {
+      "workers_1": {
+        "n": 80,
+        "p50_ms": 0.0224,
+        "p95_ms": 0.0274,
+        "p99_ms": 0.0326,
+        "max_ms": 0.0718,
+        "ops_per_sec": 26334.2
+      },
+      "workers_8": {
+        "n": 640,
+        "p50_ms": 0.0205,
+        "p95_ms": 0.0257,
+        "p99_ms": 0.0456,
+        "max_ms": 0.0852,
+        "ops_per_sec": 44125.4
+      },
+      "workers_32": {
+        "n": 2560,
+        "p50_ms": 0.0164,
+        "p95_ms": 0.0195,
+        "p99_ms": 0.0357,
+        "max_ms": 0.2008,
+        "ops_per_sec": 54446.3
+      }
+    },
+    "sqlite_wal_budget_3tx": {
+      "workers_1": {
+        "n": 20,
+        "p50_ms": 12.0627,
+        "p95_ms": 13.9168,
+        "p99_ms": 14.9013,
+        "max_ms": 14.9013,
+        "attempted": 20,
+        "ops_per_sec": 80.3,
+        "errors": 0,
+        "error_classes": {},
+        "conserved": true,
+        "journal_mode": "WAL",
+        "synchronous": "FULL"
+      },
+      "workers_8": {
+        "n": 160,
+        "p50_ms": 12.9183,
+        "p95_ms": 450.4503,
+        "p99_ms": 661.445,
+        "max_ms": 853.7517,
+        "attempted": 160,
+        "ops_per_sec": 78.8,
+        "errors": 0,
+        "error_classes": {},
+        "conserved": true,
+        "journal_mode": "WAL",
+        "synchronous": "FULL"
+      },
+      "workers_32": {
+        "n": 640,
+        "p50_ms": 12.4112,
+        "p95_ms": 1727.9353,
+        "p99_ms": 3992.0158,
+        "max_ms": 5358.6084,
+        "attempted": 640,
+        "ops_per_sec": 72.3,
+        "errors": 0,
+        "error_classes": {},
+        "conserved": true,
+        "journal_mode": "WAL",
+        "synchronous": "FULL"
+      }
+    }
+  },
+  "tier3_ok": true,
+  "overall_passed": true
+}

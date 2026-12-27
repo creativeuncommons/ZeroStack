@@ -1,0 +1,1122 @@
+{
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "creationInfo": {
+    "created": "2026-12-27T14:06:09Z",
+    "creators": [
+      "Organization: CreativeUnCommons Software",
+      "Tool: zerostack-generate-sbom-2.0.0"
+    ]
+  },
+  "dataLicense": "CC0-1.0",
+  "documentNamespace": "https://creativeuncommonssoftware.com/spdx/zerostack-2.0.0-aarch64-apple-darwin/71a15d47-623d-40a2-aca0-64094a3034d4",
+  "name": "zerostack-2.0.0-aarch64-apple-darwin",
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-agenttrace-py-190fe2495213",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:generic/zerostack-agenttrace-py@1.0.0-rc1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "agenttrace-py",
+      "versionInfo": "1.0.0-rc1"
+    },
+    {
+      "SPDXID": "SPDXRef-aho-corasick-0e992036c2ab",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/aho-corasick@1.1.5",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Unlicense OR MIT",
+      "name": "aho-corasick",
+      "versionInfo": "1.1.5"
+    },
+    {
+      "SPDXID": "SPDXRef-block-buffer-bc109094e35a",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/block-buffer@0.10.4",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "block-buffer",
+      "versionInfo": "0.10.4"
+    },
+    {
+      "SPDXID": "SPDXRef-bytes-77473d869bf7",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/bytes@1.12.2",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "bytes",
+      "versionInfo": "1.12.2"
+    },
+    {
+      "SPDXID": "SPDXRef-cfg-if-8a39ac43135d",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/cfg-if@1.0.5",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "cfg-if",
+      "versionInfo": "1.0.5"
+    },
+    {
+      "SPDXID": "SPDXRef-cpufeatures-c0eadf7dff1f",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/cpufeatures@0.2.17",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "cpufeatures",
+      "versionInfo": "0.2.17"
+    },
+    {
+      "SPDXID": "SPDXRef-crypto-common-96e5fd0f992f",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/crypto-common@0.1.7",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "crypto-common",
+      "versionInfo": "0.1.7"
+    },
+    {
+      "SPDXID": "SPDXRef-digest-afd392e67836",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/digest@0.10.7",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "digest",
+      "versionInfo": "0.10.7"
+    },
+    {
+      "SPDXID": "SPDXRef-generic-array-4c0f191fae29",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/generic-array@0.14.7",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "generic-array",
+      "versionInfo": "0.14.7"
+    },
+    {
+      "SPDXID": "SPDXRef-getrandom-8424eb238880",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/getrandom@0.2.17",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "getrandom",
+      "versionInfo": "0.2.17"
+    },
+    {
+      "SPDXID": "SPDXRef-hypergate-py-08cb2fedfcc2",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:generic/zerostack-hypergate-py@0.1.0",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "hypergate-py",
+      "versionInfo": "0.1.0"
+    },
+    {
+      "SPDXID": "SPDXRef-itoa-c4158b51c52a",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/itoa@1.0.19",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "itoa",
+      "versionInfo": "1.0.19"
+    },
+    {
+      "SPDXID": "SPDXRef-libc-e7c4ee27903b",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/libc@0.2.191",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "libc",
+      "versionInfo": "0.2.191"
+    },
+    {
+      "SPDXID": "SPDXRef-memchr-50134c616a68",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/memchr@2.8.3",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Unlicense OR MIT",
+      "name": "memchr",
+      "versionInfo": "2.8.3"
+    },
+    {
+      "SPDXID": "SPDXRef-pin-project-lite-7902a20afea3",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/pin-project-lite@0.2.18",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0 OR MIT",
+      "name": "pin-project-lite",
+      "versionInfo": "0.2.18"
+    },
+    {
+      "SPDXID": "SPDXRef-ppv-lite86-f12502562ee5",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/ppv-lite86@0.2.21",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "ppv-lite86",
+      "versionInfo": "0.2.21"
+    },
+    {
+      "SPDXID": "SPDXRef-proc-macro2-e0494bfa751d",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/proc-macro2@1.0.107",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "proc-macro2",
+      "versionInfo": "1.0.107"
+    },
+    {
+      "SPDXID": "SPDXRef-quote-e098ce860678",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/quote@1.0.47",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "quote",
+      "versionInfo": "1.0.47"
+    },
+    {
+      "SPDXID": "SPDXRef-rand-2fe877d9fff4",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/rand@0.8.8",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "rand",
+      "versionInfo": "0.8.8"
+    },
+    {
+      "SPDXID": "SPDXRef-rand-chacha-58a819811514",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/rand_chacha@0.3.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "rand_chacha",
+      "versionInfo": "0.3.1"
+    },
+    {
+      "SPDXID": "SPDXRef-rand-core-13a0f9dc67dd",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/rand_core@0.6.4",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "rand_core",
+      "versionInfo": "0.6.4"
+    },
+    {
+      "SPDXID": "SPDXRef-regex-automata-d38384221683",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/regex-automata@0.4.19",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "regex-automata",
+      "versionInfo": "0.4.19"
+    },
+    {
+      "SPDXID": "SPDXRef-regex-e3749f8f2cd0",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/regex@1.13.2",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "regex",
+      "versionInfo": "1.13.2"
+    },
+    {
+      "SPDXID": "SPDXRef-regex-syntax-40b397e29780",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/regex-syntax@0.8.12",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "regex-syntax",
+      "versionInfo": "0.8.12"
+    },
+    {
+      "SPDXID": "SPDXRef-serde-1fa41e0721d3",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/serde@1.0.229",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "serde",
+      "versionInfo": "1.0.229"
+    },
+    {
+      "SPDXID": "SPDXRef-serde-core-deda674f8fe6",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/serde_core@1.0.229",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "serde_core",
+      "versionInfo": "1.0.229"
+    },
+    {
+      "SPDXID": "SPDXRef-serde-derive-08608362b8d2",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/serde_derive@1.0.229",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "serde_derive",
+      "versionInfo": "1.0.229"
+    },
+    {
+      "SPDXID": "SPDXRef-serde-json-2dc58bf1f98a",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/serde_json@1.0.154",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "serde_json",
+      "versionInfo": "1.0.154"
+    },
+    {
+      "SPDXID": "SPDXRef-sha2-d6abd2a45c47",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/sha2@0.10.9",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "sha2",
+      "versionInfo": "0.10.9"
+    },
+    {
+      "SPDXID": "SPDXRef-syn-7f6c090c5f57",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/syn@3.0.10",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "syn",
+      "versionInfo": "3.0.10"
+    },
+    {
+      "SPDXID": "SPDXRef-tokio-2c629fb4105d",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/tokio@1.54.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "tokio",
+      "versionInfo": "1.54.1"
+    },
+    {
+      "SPDXID": "SPDXRef-tokio-macros-bd6a22a2244a",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/tokio-macros@2.7.2",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "tokio-macros",
+      "versionInfo": "2.7.2"
+    },
+    {
+      "SPDXID": "SPDXRef-typenum-a6aba2b09b91",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/typenum@1.20.1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "typenum",
+      "versionInfo": "1.20.1"
+    },
+    {
+      "SPDXID": "SPDXRef-unicode-ident-87118072d560",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/unicode-ident@1.0.27",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "(MIT OR Apache-2.0) AND Unicode-3.0",
+      "name": "unicode-ident",
+      "versionInfo": "1.0.27"
+    },
+    {
+      "SPDXID": "SPDXRef-version-check-0b280b02b10c",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/version_check@0.9.5",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "version_check",
+      "versionInfo": "0.9.5"
+    },
+    {
+      "SPDXID": "SPDXRef-zerocopy-dc0b463ad399",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/zerocopy@0.8.66",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-2-Clause OR Apache-2.0 OR MIT",
+      "name": "zerocopy",
+      "versionInfo": "0.8.66"
+    },
+    {
+      "SPDXID": "SPDXRef-zeroguard-py-4e7f0f91840e",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:generic/zerostack-zeroguard-py@0.1.0",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "zeroguard-py",
+      "versionInfo": "0.1.0"
+    },
+    {
+      "SPDXID": "SPDXRef-zeroguard-rs-c4e30e61dc5e",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/zeroguard-rs@0.1.0",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "zeroguard-rs",
+      "versionInfo": "0.1.0"
+    },
+    {
+      "SPDXID": "SPDXRef-zeroleak-py-06be82299529",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:generic/zerostack-zeroleak-py@1.0.0-rc1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "zeroleak-py",
+      "versionInfo": "1.0.0-rc1"
+    },
+    {
+      "SPDXID": "SPDXRef-zeroleak-rs-6928c5368e3b",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/zeroleak-rs@0.1.0",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "zeroleak-rs",
+      "versionInfo": "0.1.0"
+    },
+    {
+      "SPDXID": "SPDXRef-zeroloop-py-4de6a84cb8e9",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:generic/zerostack-zeroloop-py@1.0.0-rc1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "zeroloop-py",
+      "versionInfo": "1.0.0-rc1"
+    },
+    {
+      "SPDXID": "SPDXRef-zeromcp-py-fbadf40e5526",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:generic/zerostack-zeromcp-py@1.0.0-rc1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "zeromcp-py",
+      "versionInfo": "1.0.0-rc1"
+    },
+    {
+      "SPDXID": "SPDXRef-zeromcp-rs-a2549ab23730",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/zeromcp-rs@1.0.0-rc1",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "name": "zeromcp-rs",
+      "versionInfo": "1.0.0-rc1"
+    },
+    {
+      "SPDXID": "SPDXRef-zmij-ca458c71f00a",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/zmij@1.0.23",
+          "referenceType": "purl"
+        }
+      ],
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "name": "zmij",
+      "versionInfo": "1.0.23"
+    }
+  ],
+  "relationships": [
+    {
+      "relatedSpdxElement": "SPDXRef-zeromcp-py-fbadf40e5526",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-hypergate-py-08cb2fedfcc2",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroleak-py-06be82299529",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroloop-py-4de6a84cb8e9",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-agenttrace-py-190fe2495213",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroguard-py-4e7f0f91840e",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroguard-rs-c4e30e61dc5e",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-aho-corasick-0e992036c2ab",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-block-buffer-bc109094e35a",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-cfg-if-8a39ac43135d",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-cpufeatures-c0eadf7dff1f",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-crypto-common-96e5fd0f992f",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-digest-afd392e67836",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-generic-array-4c0f191fae29",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-itoa-c4158b51c52a",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-libc-e7c4ee27903b",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-memchr-50134c616a68",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-regex-automata-d38384221683",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-regex-syntax-40b397e29780",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-regex-e3749f8f2cd0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-serde-1fa41e0721d3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-serde-core-deda674f8fe6",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-serde-json-2dc58bf1f98a",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-sha2-d6abd2a45c47",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-typenum-a6aba2b09b91",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zmij-ca458c71f00a",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroguard-rs-c4e30e61dc5e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroguard-rs-c4e30e61dc5e",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-proc-macro2-e0494bfa751d"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroguard-rs-c4e30e61dc5e",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-quote-e098ce860678"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroguard-rs-c4e30e61dc5e",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-serde-derive-08608362b8d2"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroguard-rs-c4e30e61dc5e",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-syn-7f6c090c5f57"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroguard-rs-c4e30e61dc5e",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-unicode-ident-87118072d560"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroguard-rs-c4e30e61dc5e",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-version-check-0b280b02b10c"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeromcp-rs-a2549ab23730",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-bytes-77473d869bf7",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeromcp-rs-a2549ab23730"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-itoa-c4158b51c52a",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeromcp-rs-a2549ab23730"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-memchr-50134c616a68",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeromcp-rs-a2549ab23730"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-pin-project-lite-7902a20afea3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeromcp-rs-a2549ab23730"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-serde-1fa41e0721d3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeromcp-rs-a2549ab23730"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-serde-core-deda674f8fe6",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeromcp-rs-a2549ab23730"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-serde-json-2dc58bf1f98a",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeromcp-rs-a2549ab23730"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-tokio-2c629fb4105d",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeromcp-rs-a2549ab23730"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zmij-ca458c71f00a",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeromcp-rs-a2549ab23730"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeromcp-rs-a2549ab23730",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-proc-macro2-e0494bfa751d"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeromcp-rs-a2549ab23730",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-quote-e098ce860678"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeromcp-rs-a2549ab23730",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-serde-derive-08608362b8d2"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeromcp-rs-a2549ab23730",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-syn-7f6c090c5f57"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeromcp-rs-a2549ab23730",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-tokio-macros-bd6a22a2244a"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeromcp-rs-a2549ab23730",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-unicode-ident-87118072d560"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroleak-rs-6928c5368e3b",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-aho-corasick-0e992036c2ab",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-block-buffer-bc109094e35a",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-cfg-if-8a39ac43135d",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-cpufeatures-c0eadf7dff1f",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-crypto-common-96e5fd0f992f",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-digest-afd392e67836",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-generic-array-4c0f191fae29",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-getrandom-8424eb238880",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-itoa-c4158b51c52a",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-libc-e7c4ee27903b",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-memchr-50134c616a68",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-ppv-lite86-f12502562ee5",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-rand-2fe877d9fff4",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-rand-chacha-58a819811514",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-rand-core-13a0f9dc67dd",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-regex-automata-d38384221683",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-regex-syntax-40b397e29780",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-regex-e3749f8f2cd0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-serde-1fa41e0721d3",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-serde-core-deda674f8fe6",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-serde-json-2dc58bf1f98a",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-sha2-d6abd2a45c47",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-typenum-a6aba2b09b91",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zerocopy-dc0b463ad399",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zmij-ca458c71f00a",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-zeroleak-rs-6928c5368e3b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroleak-rs-6928c5368e3b",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-proc-macro2-e0494bfa751d"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroleak-rs-6928c5368e3b",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-quote-e098ce860678"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroleak-rs-6928c5368e3b",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-serde-derive-08608362b8d2"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroleak-rs-6928c5368e3b",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-syn-7f6c090c5f57"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroleak-rs-6928c5368e3b",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-unicode-ident-87118072d560"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-zeroleak-rs-6928c5368e3b",
+      "relationshipType": "BUILD_DEPENDENCY_OF",
+      "spdxElementId": "SPDXRef-version-check-0b280b02b10c"
+    }
+  ],
+  "spdxVersion": "SPDX-2.3"
+}

@@ -182,7 +182,32 @@ from zerostack.golden_eval import (
     run_golden_eval_suite,
 )
 
-__version__ = "1.1.0"
+# Gate G5 v2.0 GA re-exports
+from zerostack.arb_report import (
+    EvidenceState,
+    ControlEvidence,
+    ARBReport,
+    generate_arb_report,
+    ClaimsFinding,
+    ClaimsAuditResult,
+    run_claims_audit,
+)
+from zerostack.init_scaffold import (
+    InitScaffoldError,
+    InitScaffoldResult,
+    scaffold_level,
+)
+from zerostack.migration_v2 import (
+    V2_TABLES,
+    MigrationError,
+    MigrationReceipt,
+    RollbackReceipt,
+    inspect_schema_version,
+    upgrade_v1_to_v2,
+    rollback_v2_to_v1,
+)
+
+__version__ = "2.0.0"
 __all__ = [
     "EnterpriseConfig",
     "ZeroStackPipeline",
@@ -306,6 +331,23 @@ __all__ = [
     "save_golden_suite",
     "write_junit_xml",
     "run_golden_eval_suite",
+    "EvidenceState",
+    "ControlEvidence",
+    "ARBReport",
+    "generate_arb_report",
+    "ClaimsFinding",
+    "ClaimsAuditResult",
+    "run_claims_audit",
+    "InitScaffoldError",
+    "InitScaffoldResult",
+    "scaffold_level",
+    "V2_TABLES",
+    "MigrationError",
+    "MigrationReceipt",
+    "RollbackReceipt",
+    "inspect_schema_version",
+    "upgrade_v1_to_v2",
+    "rollback_v2_to_v1",
     "wrap_openai",
     "wrap_anthropic",
     "wrap_llm",

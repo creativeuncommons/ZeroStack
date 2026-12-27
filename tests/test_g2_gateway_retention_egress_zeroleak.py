@@ -111,7 +111,7 @@ class TestGateG2ZeroLeakThreeRep(unittest.TestCase):
     def test_strict_json_dependency_wired(self):
         self.assertIsNotNone(zeroleak_v2.parse_json_strict)
         self.assertIsNotNone(gateway_v2.parse_json_strict)
-        self.assertEqual(zerostack.__version__, "1.1.0")
+        self.assertEqual(zerostack.__version__, "2.0.0")
         self.assertIs(zerostack.ThreeRepMasker, zeroleak_v2.ThreeRepMasker)
         self.assertIs(zerostack.RetentionPolicy, retention_policy.RetentionPolicy)
         self.assertIs(zerostack.EgressPolicy, egress_policy.EgressPolicy)

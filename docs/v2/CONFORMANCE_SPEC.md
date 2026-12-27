@@ -1,6 +1,6 @@
-# ZeroStack v2.0 Python/Rust Shared Conformance Specification (Gate G0 — Round 2)
+# ZeroStack v2.0 Python/Rust Shared Conformance Specification (`v2.0.0` GA)
 
-**Status:** Frozen for Gate G0 Round 2 Dual-Model Review (`ADR-018`)  
+**Status:** Frozen for `v2.0.0` GA (`ADR-018`)  
 **Targets:** `zerostack` (Python 3.10+ stdlib), `zeroguard-rs` (Rust), `zeromcp-rs` (Rust)  
 **Machine-Readable Vectors:** `tests/conformance_vectors/v2_core_vectors.json` (ASCII-escaped `\uXXXX` for byte-exact cross-platform fidelity)
 
@@ -227,3 +227,31 @@ Evaluation input tuple:
 | `APPROVAL_REPLAYED` | Approval single-use nonce already consumed |
 | `APPROVAL_SOD_VIOLATION` | Approver matches requester/human/owner, or missing required `initiating_human` |
 | `APPROVER_UNENTITLED` | Authenticated approver lacks required entitlement at execution time |
+| `BYOK_REQUIRED` | Plaintext persistence attempted without injected AEAD/KMS provider outside `Solo/Local` |
+| `SQLITE_WAL_UNSAFE` | Unpatched SQLite WAL-reset branch without `single_coordinator=True` or backport attestation |
+| `AUDIT_BYOK_REQUIRED` | Audit payload persistence requires injected `BYOKGuard` provider |
+| `AUDIT_CAPACITY_EXCEEDED` | Operational telemetry or audit outbox buffer reached bounded capacity |
+| `AUDIT_DUPLICATE_EVENT_ID` | Duplicate `event_id` rejected prior to chain append or tombstone handling |
+| `AUDIT_INVALID_PAYLOAD` | Erasable audit payload failed strict schema/size/JSON validation |
+| `AUDIT_INTEGRITY_FAILED` | Audit chain verification failed prior to destructive erasure or checkpoint |
+| `INVALID_ACK` | OTLP HTTP 2xx acknowledgement was malformed, truncated, oversized, or violated `Content-Length` |
+| `INIT_INVALID_LEVEL` | `zerostack init` maturity level outside `{0, 1, 2, 3}` |
+| `INIT_INVALID_ARG` | `zerostack init` received non-strict argument type |
+| `INIT_UNSAFE_PATH` | `zerostack init` rejected `..` traversal or symlink target |
+| `INIT_FILE_EXISTS` | `zerostack init` refused to overwrite existing file(s) without `force=True` |
+| `MIGRATION_INVALID_ARG` | `zerostack migrate` received non-strict boolean flag |
+| `MIGRATION_DB_NOT_FOUND` | Target SQLite database file does not exist |
+| `MIGRATION_INTEGRITY_FAILED` | Pre- or post-migration `PRAGMA integrity_check` failed |
+| `MIGRATION_BACKUP_FAILED` | Online pre-migration SQLite backup failed verification |
+| `MIGRATION_ROW_COUNT_MISMATCH` | Existing v1.1 row counts changed during additive migration |
+| `MIGRATION_DATA_LOSS_REFUSED` | Rollback refused because one or more v2.0 tables hold rows |
+| `MIGRATION_BACKUP_REQUIRED` | `--force-restore-backup` invoked without `--backup-path` |
+| `MIGRATION_BACKUP_NOT_FOUND` | Specified rollback backup file does not exist |
+| `MIGRATION_BACKUP_SHA_MISMATCH` | Rollback backup SHA-256 did not match recorded/expected digest |
+| `MIGRATION_BACKUP_CORRUPT` | Rollback backup failed `PRAGMA integrity_check` |
+| `MIGRATION_UNSAFE_PATH` | Rejected symlinked DB/backup path or `..` traversal |
+| `MIGRATION_BACKUP_EXISTS` | Refused to overwrite an existing exclusive backup destination |
+| `MIGRATION_BACKUP_SIDECAR_UNSAFE` | Rejected backup carrying adjacent `-wal` or `-shm` sidecar files |
+| `MIGRATION_UNSUPPORTED_VERSION` | Unknown, partial, or incompatible schema version rejected |
+| `MIGRATION_SQLITE_ERROR` | Wrapped SQLite operational/corruption error during migration |
+| `MIGRATION_DB_BUSY` | Could not acquire exclusive SQLite maintenance lock |

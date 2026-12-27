@@ -2,12 +2,15 @@
 ZeroStack Unified Command Line Interface
 ========================================
 Enterprise CLI commands:
-- `zerostack doctor`: Runs 11-point host environment pre-flight audit.
+- `zerostack doctor [--json]`: Runs 11-point host environment pre-flight audit.
 - `zerostack check`: Executes full conformance and drift gate.
 - `zerostack stress`: Executes Phase 6 high-concurrency stress suite.
 - `zerostack guard`: Delegates to ZeroGuard (`lint`, `try`, `approve`, `check`).
 - `zerostack eval`: Captures sanitized golden eval fixtures or executes CI gates (`capture`, `run`).
-- `zerostack version`: Displays package version and member package manifest.
+- `zerostack init`: Scaffolds secret-free maturity-level configs (`--level 0|1|2|3`).
+- `zerostack arb-report`: Generates 7-state Architecture Review Board evidence report.
+- `zerostack migrate`: Inspects, upgrades, or safely rolls back SQLite v1.1 -> v2.0 databases.
+- `zerostack version [--json]`: Displays package version and member package manifest.
 
 Zero external dependencies: 100% Python standard library.
 """
@@ -34,7 +37,8 @@ def main():
     subparsers = parser.add_subparsers(dest="command", help="Command to execute")
 
     # doctor
-    subparsers.add_parser("doctor", help="Run 11-point enterprise pre-flight environment audit")
+    doctor_parser = subparsers.add_parser("doctor", help="Run 11-point enterprise pre-flight environment audit")
+    doctor_parser.add_argument("--json", action="store_true", help="Emit stable JSON output")
 
     # check
     check_parser = subparsers.add_parser("check", help="Run full conformance and drift gate")
@@ -71,8 +75,55 @@ def main():
     eval_run.add_argument("--strict", action="store_true", default=True, help="Fail (exit 1) on any critical failure or below min-pass-rate (default)")
     eval_run.add_argument("--no-strict", dest="strict", action="store_false", help="Allow non-critical/threshold-only evaluation")
 
+    # init (Gate G5 Graduated Maturity Scaffold)
+    init_parser = subparsers.add_parser("init", help="Scaffold secret-free ZeroStack v2.0 config by maturity level")
+    init_parser.add_argument("--level", type=int, required=True, choices=[0, 1, 2, 3], help="Maturity level (0..3)")
+    init_parser.add_argument("--dir", required=True, help="Target configuration directory")
+    init_parser.add_argument("--force", action="store_true", help="Overwrite existing scaffold files")
+    init_parser.add_argument("--json", action="store_true", help="Emit stable JSON output")
+
+    # arb-report (Gate G5 Architecture Review Board Report)
+    arb_parser = subparsers.add_parser("arb-report", help="Generate 7-state Architecture Review Board (ARB) evidence report")
+    arb_parser.add_argument(
+        "--profile",
+        default="Solo/Local",
+        choices=["Solo/Local", "Private Sidecar (Loopback/UDS)", "Enterprise Multi-Host VPC"],
+        help="Deployment profile for readiness evaluation",
+    )
+    arb_parser.add_argument("--config-dir", default=None, help="Optional config directory containing policy JSONs")
+    arb_parser.add_argument("--attestations", default=None, help="Optional JSON file mapping control_id -> external attestation metadata")
+    arb_parser.add_argument("--format", dest="fmt", default="json", choices=["json", "markdown"], help="Output format")
+    arb_parser.add_argument("--json", action="store_true", help="Alias for --format json")
+    arb_parser.add_argument("--out", default=None, help="Optional output file path (written atomically)")
+    arb_parser.add_argument("--strict", action="store_true", help="Exit 1 when overall_ready is False")
+
+    # migrate (Gate G5 SQLite v1.1 -> v2.0 Migration & Rollback)
+    mig_parser = subparsers.add_parser("migrate", help="Inspect, upgrade, or safely roll back SQLite v1.1 -> v2.0 databases")
+    mig_sub = mig_parser.add_subparsers(dest="migrate_command", help="Migration action")
+
+    mig_insp = mig_sub.add_parser("inspect", help="Read-only schema version and integrity inspection")
+    mig_insp.add_argument("--db", required=True, help="SQLite database path")
+    mig_insp.add_argument("--json", action="store_true", help="Emit stable JSON output")
+
+    mig_up = mig_sub.add_parser("upgrade", help="Upgrade v1.1 SQLite DB additively to v2.0 with online backup")
+    mig_up.add_argument("--db", required=True, help="SQLite database path")
+    mig_up.add_argument("--backup-dir", default=None, help="Directory for verified pre-migration backup")
+    mig_up.add_argument("--single-coordinator", action="store_true", help="Attest single-coordinator deployment for older SQLite")
+    mig_up.add_argument("--vendor-backport-attested", action="store_true", help="Attest vendor WAL-reset backport")
+    mig_up.add_argument("--json", action="store_true", help="Emit stable JSON output")
+
+    mig_rb = mig_sub.add_parser("rollback", help="Safely revert v2.0 DB to v1.1 (refuses data loss by default)")
+    mig_rb.add_argument("--db", required=True, help="SQLite database path")
+    mig_rb.add_argument("--backup-path", default=None, help="Backup file path (required with --force-restore-backup)")
+    mig_rb.add_argument("--expected-sha256", default=None, help="Optional pinned backup SHA-256")
+    mig_rb.add_argument("--force-restore-backup", action="store_true", help="Restore verified backup via SQLite backup API (discards post-upgrade changes)")
+    mig_rb.add_argument("--single-coordinator", action="store_true", help="Attest single-coordinator deployment for older SQLite")
+    mig_rb.add_argument("--vendor-backport-attested", action="store_true", help="Attest vendor WAL-reset backport")
+    mig_rb.add_argument("--json", action="store_true", help="Emit stable JSON output")
+
     # version
-    subparsers.add_parser("version", help="Show ZeroStack version and package manifest")
+    ver_parser = subparsers.add_parser("version", help="Show ZeroStack version and package manifest")
+    ver_parser.add_argument("--json", action="store_true", help="Emit stable JSON output")
 
     args = parser.parse_args()
 
@@ -80,7 +131,18 @@ def main():
         if args.command is None and len(sys.argv) > 1:
             parser.print_help()
             sys.exit(1)
-        res = run_doctor_audit()
+        as_json = bool(getattr(args, "json", False))
+        res = run_doctor_audit(quiet=as_json)
+        if as_json:
+            import json as _json
+            print(_json.dumps({
+                "zerostack_version": "2.0.0",
+                "all_passed": res["all_passed"],
+                "checks": [
+                    {"name": name, "passed": ok, "detail": detail}
+                    for name, ok, detail in res["checks"]
+                ],
+            }, indent=2))
         sys.exit(0 if res["all_passed"] else 1)
 
     elif args.command == "check":
@@ -103,7 +165,8 @@ def main():
         guard_argv = list(args.guard_args)
         if guard_argv and guard_argv[0] == "--":
             guard_argv = guard_argv[1:]
-        zeroguard.main(guard_argv)
+        rc = zeroguard.main(guard_argv)
+        sys.exit(rc if isinstance(rc, int) else 0)
 
     elif args.command == "eval":
         import json as _json
@@ -180,16 +243,160 @@ def main():
             eval_parser.print_help()
             sys.exit(2)
 
+    elif args.command == "init":
+        import json as _json
+        from zerostack.init_scaffold import InitScaffoldError, scaffold_level
+        try:
+            res = scaffold_level(args.dir, args.level, force=bool(args.force))
+            if args.json:
+                print(_json.dumps(res.to_dict(), indent=2))
+            else:
+                print(f"Scaffolded ZeroStack v2.0 Level {res.level} into {res.target_dir}")
+                for fn in res.files_written:
+                    print(f"  - {fn}")
+                print(f"manifest_sha256: {res.manifest_sha256}")
+            sys.exit(0)
+        except (InitScaffoldError, ValueError, OSError) as exc:
+            err = {"error": str(exc), "code": getattr(exc, "code", "INIT_ERROR")}
+            if args.json:
+                print(_json.dumps(err, indent=2), file=sys.stderr)
+            else:
+                print(f"Error: {exc}", file=sys.stderr)
+            sys.exit(2)
+
+    elif args.command == "arb-report":
+        import json as _json
+        import os as _os
+        import tempfile as _tempfile
+        from zerostack.arb_report import generate_arb_report
+        from zeromcp_jcs import parse_json_strict as _parse_strict
+        try:
+            ext_att = None
+            if args.attestations:
+                ext_att = _parse_strict(Path(args.attestations).read_text(encoding="utf-8"))
+                if type(ext_att) is not dict:
+                    raise ValueError("--attestations JSON must be an object mapping control_id -> metadata")
+            report = generate_arb_report(
+                deployment_profile=args.profile,
+                config_dir=args.config_dir,
+                external_attestations=ext_att,
+            )
+            eff_fmt = "json" if args.json else args.fmt
+            rendered = (
+                _json.dumps(report.to_dict(), indent=2)
+                if eff_fmt == "json"
+                else report.render_markdown()
+            )
+            if args.out:
+                out_p = Path(args.out)
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                fd, tmp_name = _tempfile.mkstemp(prefix=f".{out_p.name}.", dir=str(out_p.parent))
+                try:
+                    with _os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+                        fh.write(rendered + "\n")
+                        fh.flush()
+                        _os.fsync(fh.fileno())
+                    _os.replace(tmp_name, out_p)
+                except BaseException:
+                    try:
+                        _os.unlink(tmp_name)
+                    except OSError:
+                        pass
+                    raise
+            else:
+                print(rendered)
+            if args.strict and not report.overall_ready:
+                sys.exit(1)
+            sys.exit(0)
+        except Exception as exc:
+            print(_json.dumps({"error": str(exc)}), file=sys.stderr)
+            sys.exit(2)
+
+    elif args.command == "migrate":
+        import json as _json
+        from zerostack.migration_v2 import (
+            MigrationError,
+            inspect_schema_version,
+            rollback_v2_to_v1,
+            upgrade_v1_to_v2,
+        )
+        try:
+            if args.migrate_command == "inspect":
+                info = inspect_schema_version(args.db)
+                if args.json:
+                    print(_json.dumps(info, indent=2))
+                else:
+                    print(f"schema_version={info['schema_version']} integrity_ok={info['integrity_ok']} tables={len(info['tables'])}")
+                bad_schema = info["schema_version"] in ("incompatible", "partial_v2") or bool(info.get("schema_errors"))
+                sys.exit(0 if (info["integrity_ok"] and not bad_schema) else 1)
+            elif args.migrate_command == "upgrade":
+                rec = upgrade_v1_to_v2(
+                    args.db,
+                    backup_dir=args.backup_dir,
+                    single_coordinator=bool(args.single_coordinator),
+                    vendor_backport_attested=bool(args.vendor_backport_attested),
+                )
+                if args.json:
+                    print(_json.dumps(rec.to_dict(), indent=2))
+                else:
+                    print(
+                        f"upgraded={rec.from_version}->{rec.to_version} "
+                        f"already_migrated={rec.already_migrated} backup_sha256={rec.backup_sha256}"
+                    )
+                sys.exit(0 if rec.integrity_ok else 1)
+            elif args.migrate_command == "rollback":
+                rec = rollback_v2_to_v1(
+                    args.db,
+                    backup_path=args.backup_path,
+                    expected_backup_sha256=args.expected_sha256,
+                    force_restore_backup=bool(args.force_restore_backup),
+                    single_coordinator=bool(args.single_coordinator),
+                    vendor_backport_attested=bool(args.vendor_backport_attested),
+                )
+                if args.json:
+                    print(_json.dumps(rec.to_dict(), indent=2))
+                else:
+                    print(f"rollback mode={rec.mode} integrity_ok={rec.integrity_ok}")
+                sys.exit(0 if rec.integrity_ok else 1)
+            else:
+                mig_parser.print_help()
+                sys.exit(2)
+        except MigrationError as exc:
+            err = {"code": exc.code, "error": exc.message}
+            print(_json.dumps(err, indent=2), file=sys.stderr)
+            sys.exit(1 if exc.code == "MIGRATION_DATA_LOSS_REFUSED" else 2)
+        except Exception as exc:
+            print(_json.dumps({"error": str(exc)}), file=sys.stderr)
+            sys.exit(2)
+
     elif args.command == "version":
-        print("ZeroStack v2.0.0-g4 (Enterprise Production Release)")
-        print("Governing Ecosystem Packages:")
-        print("  - ZeroMCP    v1.0.0-rc1 (MCP 2024-11-05 Fast-Path JSON-RPC 2.0)")
-        print("  - ZeroLeak   v1.0.0-rc1 (Sub-millisecond PII Tokenization Vault)")
-        print("  - ZeroGuard  v0.1.0     (Deterministic Policy Firewall & Skill Typechecker)")
-        print("  - ZeroLoop   v1.0.0-rc1 (Crash-Proof Durable SQLite WAL State Machine)")
-        print("  - HyperGate  v0.1.0     (BM25 Tool Pruner & Circuit Breaker Gateway)")
-        print("  - AgentTrace v1.0.0-rc1 (W3C Distributed Tracing & OTLP Sinks)")
-        print("Runtime Dependencies: 0 (100% Python Standard Library)")
+        manifest = {
+            "name": "ZeroStack",
+            "version": "2.0.0",
+            "release_channel": "Enterprise GA Release",
+            "runtime_dependencies": 0,
+            "packages": {
+                "ZeroMCP": "1.0.0-rc1",
+                "ZeroLeak": "1.0.0-rc1",
+                "ZeroGuard": "0.1.0",
+                "ZeroLoop": "1.0.0-rc1",
+                "HyperGate": "0.1.0",
+                "AgentTrace": "1.0.0-rc1",
+            },
+        }
+        if args.json:
+            import json as _json
+            print(_json.dumps(manifest, indent=2))
+        else:
+            print("ZeroStack v2.0.0 (Enterprise GA Release)")
+            print("Governing Ecosystem Packages:")
+            print("  - ZeroMCP    v1.0.0-rc1 (MCP 2024-11-05 Fast-Path JSON-RPC 2.0)")
+            print("  - ZeroLeak   v1.0.0-rc1 (Sub-millisecond PII Tokenization Vault)")
+            print("  - ZeroGuard  v0.1.0     (Deterministic Policy Firewall & Skill Typechecker)")
+            print("  - ZeroLoop   v1.0.0-rc1 (Crash-Proof Durable SQLite WAL State Machine)")
+            print("  - HyperGate  v0.1.0     (BM25 Tool Pruner & Circuit Breaker Gateway)")
+            print("  - AgentTrace v1.0.0-rc1 (W3C Distributed Tracing & OTLP Sinks)")
+            print("Runtime Dependencies: 0 (100% Python Standard Library)")
         sys.exit(0)
 
 

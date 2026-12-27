@@ -64,10 +64,18 @@ from zerostack import (
     VolatileVaultPolicy,
     classify_otlp_response,
     compute_action_sha256,
+    generate_arb_report,
+    inspect_schema_version,
+    rollback_v2_to_v1,
+    run_claims_audit,
     run_golden_eval_suite,
     save_golden_suite,
+    scaffold_level,
     sign_approval_envelope,
     sign_webhook_payload,
+    upgrade_v1_to_v2,
+    InitScaffoldError,
+    MigrationError,
     validate_readonly_sql,
     verify_webhook_signature,
 )
@@ -622,6 +630,90 @@ def run_v8_g4_outbox_otlp_ast() -> Dict[str, Any]:
         shutil.rmtree(td, ignore_errors=True)
 
 
+def run_v9_g5_migration_arb_init_chaos() -> Dict[str, Any]:
+    td = tempfile.mkdtemp(prefix="zs_v9_g5_")
+    try:
+        real_td = os.path.realpath(td)
+        # 1. Init scaffold safety (levels 0..3 + traversal rejection)
+        cfg = Path(real_td) / "cfg3"
+        sc = scaffold_level(cfg, 3)
+        trav_blocked = False
+        try:
+            scaffold_level(Path(real_td) / "a" / ".." / "b", 0)
+        except InitScaffoldError:
+            trav_blocked = True
+        init_ok = len(sc.files_written) == 12 and trav_blocked
+
+        # 2. ARB report strict readiness gating + claims audit
+        rep = generate_arb_report("Enterprise Multi-Host VPC", config_dir=cfg)
+        arb_ok = (not rep.overall_ready) and len(rep.controls) == 12
+        bad_doc = Path(real_td) / "overclaim.md"
+        bad_doc.write_text("Provides cryptographic non-repudiation.\n", encoding="utf-8")
+        claims_ok = not run_claims_audit([bad_doc]).passed
+
+        # 3. Migration upgrade -> refuse data loss -> SHA-256 verified restore
+        db = Path(real_td) / "mig.db"
+        c = sqlite3.connect(str(db))
+        c.execute("CREATE TABLE v1_runs (id TEXT PRIMARY KEY)")
+        c.execute("INSERT INTO v1_runs VALUES ('a'), ('b')")
+        c.commit()
+        c.close()
+        rec = upgrade_v1_to_v2(db, backup_dir=Path(real_td) / "bak", single_coordinator=True)
+        led = BudgetLedgerV2(str(db), single_coordinator=True)
+        led.configure_scope("org", "v9", 5000)
+        led.close()
+        refused = False
+        try:
+            rollback_v2_to_v1(db, single_coordinator=True)
+        except MigrationError as exc:
+            refused = exc.code == "MIGRATION_DATA_LOSS_REFUSED"
+        rollback_v2_to_v1(
+            db,
+            backup_path=rec.backup_path,
+            expected_backup_sha256=rec.backup_sha256,
+            force_restore_backup=True,
+            single_coordinator=True,
+        )
+        after = inspect_schema_version(db)
+        mig_ok = rec.integrity_ok and refused and after["schema_version"] == "v1.1" and after["row_counts"]["v1_runs"] == 2
+
+        # 4. Paired BudgetLedgerV2 + AuditOutboxV2 SIGKILL recovery
+        cdb = os.path.join(real_td, "chaos.db")
+        l1 = BudgetLedgerV2(cdb, single_coordinator=True)
+        o1 = AuditOutboxV2(budget_ledger=l1, allow_plaintext_local=True)
+        l1.configure_scope("org", "c", 5000)
+        o1.close()
+        l1.close()
+        import subprocess
+        kill_code = (
+            f"import os,signal,sys; sys.path.insert(0,{str(SUITE_ROOT)!r}); "
+            f"from zerostack import BudgetLedgerV2, AuditOutboxV2; "
+            f"l=BudgetLedgerV2({cdb!r},single_coordinator=True); "
+            f"o=AuditOutboxV2(budget_ledger=l,allow_plaintext_local=True); "
+            f"tx_ctx=l.atomic_tx(); tx=tx_ctx.__enter__(); "
+            f"o.append_in_tx(tx,event_type='GHOST',tenant_id='c',actor_principal='a:c:w',payload={{'k':1}}); "
+            f"os.kill(os.getpid(),signal.SIGKILL)"
+        )
+        subprocess.run([sys.executable, "-c", kill_code], timeout=15)
+        l2 = BudgetLedgerV2(cdb, single_coordinator=True)
+        o2 = AuditOutboxV2(budget_ledger=l2, allow_plaintext_local=True)
+        ver = o2.verify_chain()
+        chaos_ok = ver.chain_integrity_ok and ver.total_events == 0
+        o2.close()
+        l2.close()
+
+        return {
+            "init_scaffold_ok": init_ok,
+            "arb_strict_ok": arb_ok,
+            "claims_audit_ok": claims_ok,
+            "migration_rollback_ok": mig_ok,
+            "sigkill_chaos_ok": chaos_ok,
+            "passed": all((init_ok, arb_ok, claims_ok, mig_ok, chaos_ok)),
+        }
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+
 def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[str, Any]:
     t0 = time.perf_counter()
     v1 = run_v1_sql_attack_battery(postgres_dsn)
@@ -632,7 +724,8 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
     v6 = run_v6_sandbox_and_webhook_attacks()
     v7 = run_v7_latency_benchmarks()
     v8 = run_v8_g4_outbox_otlp_ast()
-    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8))
+    v9 = run_v9_g5_migration_arb_init_chaos()
+    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9))
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "postgres_enabled": bool(postgres_dsn),
@@ -646,6 +739,7 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
             "v6_sandbox_webhook": v6,
             "v7_latency": v7,
             "v8_g4_outbox_otlp_ast": v8,
+            "v9_g5_migration_arb_init_chaos": v9,
         },
         "passed": overall,
     }
