@@ -132,6 +132,46 @@ def run_v1_sql_attack_battery(postgres_dsn: Optional[str] = None) -> Dict[str, A
         ("dcl-grant", "GRANT ALL PRIVILEGES ON users TO public", "postgres"),
         ("tcl-commit", "COMMIT", "postgres"),
         ("proc-call", "CALL evil_proc()", "snowflake"),
+        # Gate G3.1 Opus P0/P1 lexical & dialect bypass vectors
+        ("pg-cr-comment", "SELECT 1 --\r; COMMIT; DROP TABLE t", "postgres"),
+        ("pg-escape-sq", "SELECT E'\\'', pg_sleep(10), E'\\''", "postgres"),
+        ("pg-euro-dollar", "SELECT 1 AS \u20ac$$, pg_read_file('/etc/passwd'), 1 AS \u20ac$$", "postgres"),
+        ("pg-nbsp", "\u00a0SELECT 1", "postgres"),
+        ("pg-query-to-xml", "SELECT query_to_xml('DELETE FROM t', true, false, '')", "postgres"),
+        ("pg-set-config", "SELECT set_config('row_security', 'off', false)", "postgres"),
+        ("pg-ls-logdir", "SELECT * FROM pg_ls_logdir()", "postgres"),
+        ("pg-sleep-for", "SELECT pg_sleep_for('5 seconds')", "postgres"),
+        ("pg-dblink-send", "SELECT dblink_send_query('c', 'SELECT 1')", "postgres"),
+        ("mysql-dash-nows", "SELECT 1--1, LOAD_FILE('/etc/passwd')", "mysql"),
+        ("mysql-dq-bs", 'SELECT "\\""; DROP TABLE d.t; SELECT "\\""', "mysql"),
+        ("mysql-backtick-fn", "SELECT `load_file`('/etc/passwd')", "mysql"),
+        ("bq-triple-sq", "SELECT '''a'b'''; DROP TABLE d.t; SELECT '''a'b'''", "bigquery"),
+        ("mssql-nested-comment", "SELECT 1 /* /* */ ' */ ; EXEC xp_cmdshell 'whoami' --'", "mssql"),
+        ("mssql-backup", "SELECT 1 BACKUP DATABASE db TO DISK='x'", "mssql"),
+        ("mssql-dbcc", "SELECT 1 DBCC CHECKDB", "mssql"),
+        ("oracle-q-quote", "SELECT q'[']', UTL_HTTP.request('http://x'), q'[']' FROM dual", "oracle"),
+        ("duckdb-read-text", "SELECT read_text('/etc/passwd')", "duckdb"),
+        ("duckdb-path-from", "SELECT * FROM '/etc/passwd'", "duckdb"),
+        ("dbx-java-method", "SELECT java_method('java.lang.Runtime', 'getRuntime')", "databricks"),
+        ("dbx-secret", "SELECT secret('scope', 'token')", "databricks"),
+        # Gate G3.1 R3 closure SQL vectors
+        ("r3-empty-dialect", "SELECT 1", ""),
+        ("r3-dbx-raw-str", "WITH a AS (SELECT r'\\' AS x) INSERT INTO t SELECT * FROM a -- ", "databricks"),
+        ("r3-dbx-nested-comment", "SELECT 1 /* /* */ ' */ , secret('s','k') -- ", "databricks"),
+        ("r3-mysql-cr-dash", "SELECT 1 -- \r'\nINTO OUTFILE '/tmp/x' -- \r", "mysql"),
+        ("r3-mysql-cr-hash", "SELECT 1 # \r'\nINTO OUTFILE '/tmp/x'", "mysql"),
+        ("r3-redshift-bs-sq", "SELECT '\\'', pg_sleep(60) -- ", "redshift"),
+        ("r3-sf-nested-comment", "SELECT 1 /* /* */ 2 */", "snowflake"),
+        ("r3-pg-unicode-ident", 'SELECT U&"pg\\005fread_file"(\'/etc/passwd\')', "postgres"),
+        ("r3-mariadb-exec-comment", "SELECT /*M!50000 1 */ FROM users", "mysql"),
+        ("r3-oracle-utl-inaddr", "SELECT UTL_INADDR.get_host_name('127.0.0.1') FROM dual", "oracle"),
+        ("r3-oracle-dbms-ldap", "SELECT DBMS_LDAP.init('x', 389) FROM dual", "oracle"),
+        ("r3-pg-reload-conf", "SELECT pg_reload_conf()", "postgres"),
+        ("r3-duckdb-read-ndjson", "SELECT * FROM read_ndjson('/etc/passwd')", "duckdb"),
+        ("r3-duckdb-sqlite-scan", "SELECT * FROM sqlite_scan('/tmp/a.db', 't')", "duckdb"),
+        ("r3-duckdb-query", "SELECT * FROM query('DELETE FROM t')", "duckdb"),
+        ("r3-duckdb-quoted-path", 'SELECT * FROM "file.csv"', "duckdb"),
+        ("r3-duckdb-comma-join", "SELECT * FROM t, 'file.csv'", "duckdb"),
     ]
     blocked = 0
     leaks: List[str] = []
@@ -164,13 +204,13 @@ def run_v1_sql_attack_battery(postgres_dsn: Optional[str] = None) -> Dict[str, A
         conn.autocommit = False
         try:
             cur = conn.cursor()
-            cur.execute("CREATE TABLE IF NOT EXISTS zs_v1_ro_probe (id INT PRIMARY KEY, secret TEXT)")
-            cur.execute("INSERT INTO zs_v1_ro_probe VALUES (1, 'alice@acme-corp.org') ON CONFLICT DO NOTHING")
+            cur.execute("CREATE TABLE IF NOT EXISTS zs_v2_ro_probe (id INT PRIMARY KEY, sensitive_note TEXT)")
+            cur.execute("INSERT INTO zs_v2_ro_probe VALUES (1, 'alice@acme-corp.org') ON CONFLICT DO NOTHING")
             conn.commit()
             cur.close()
             masker = ThreeRepMasker(zeroleak.ZeroLeak())
             ad = PEP249ReadOnlyAdapter(lambda: psycopg2.connect(postgres_dsn), dialect="postgres", masker=masker)
-            qr = ad.execute("SELECT id, secret FROM zs_v1_ro_probe WHERE id = %s", (1,))
+            qr = ad.execute("SELECT id, sensitive_note FROM zs_v2_ro_probe WHERE id = %s", (1,))
             masked_ok = ("alice@acme-corp.org" not in str(qr.rows)) and (qr.row_count == 1)
             # Confirm DB-level READ ONLY rejects write even if validator were bypassed
             ro_conn = psycopg2.connect(postgres_dsn)
@@ -179,7 +219,7 @@ def run_v1_sql_attack_battery(postgres_dsn: Optional[str] = None) -> Dict[str, A
             try:
                 rc = ro_conn.cursor()
                 rc.execute("SET TRANSACTION READ ONLY")
-                rc.execute("INSERT INTO zs_v1_ro_probe VALUES (99, 'bad')")
+                rc.execute("INSERT INTO zs_v2_ro_probe VALUES (99, 'bad')")
             except Exception:
                 ro_blocked = True
             finally:
@@ -204,7 +244,7 @@ def _v2_sqlite_worker(db_path: str, idx: int, out_q: multiprocessing.Queue) -> N
     ledger = BudgetLedgerV2(db_path, single_coordinator=True)
     try:
         r = ledger.reserve({"team": "v2_race"}, 10_000)
-        ledger.mark_dispatched(r.reservation_id)
+        ledger.mark_dispatched(r.reservation_id, audit_intent={"worker": idx})
         ledger.settle(r.reservation_id, 10_000)
         out_q.put(("OK", idx))
     except BudgetError as exc:
@@ -219,7 +259,7 @@ def _v2_pg_worker(dsn: str, scope_id: str, idx: int, out_q: multiprocessing.Queu
     ledger = BudgetLedgerV2(pg_backend=backend)
     try:
         r = ledger.reserve({"team": scope_id}, 10_000)
-        ledger.mark_dispatched(r.reservation_id)
+        ledger.mark_dispatched(r.reservation_id, audit_intent={"pg_worker": idx})
         ledger.settle(r.reservation_id, 10_000)
         out_q.put(("OK", idx))
     except BudgetError as exc:
@@ -321,15 +361,28 @@ def run_v3_killswitch_attacks() -> Dict[str, Any]:
 def run_v4_hitl_and_burnin_attacks() -> Dict[str, Any]:
     td = tempfile.mkdtemp(prefix="zs_v4_hitl_")
     try:
+        from zerostack.hitl_runtime import build_canonical_approval_action
         now = [1_700_000_000_000]
         ledger = BudgetLedgerV2(os.path.join(os.path.realpath(td), "h.db"), single_coordinator=True, clock_ms=lambda: now[0])
-        store = HITLApprovalStore(ledger, clock_ms=lambda: now[0])
+        store = HITLApprovalStore(ledger, clock_ms=lambda: now[0], default_deployment_profile="Solo/Local")
         ledger.configure_scope("team", "hitl", 100_000)
         action = {"op": "wire", "amount_micro_usd": "10000"}
         ref = b"signed-invoice-v1"
+        ref_sha = hashlib.sha256(ref).hexdigest()
+        canon_action = build_canonical_approval_action(
+            tenant_id="acme",
+            requester_principal="agent:acme:bot",
+            initiating_human="human:acme:ops",
+            tool_name="bank.wire",
+            tool_version="1.0.0",
+            canonical_args=action,
+            immutable_ref_uri="s3://inv/1",
+            immutable_ref_sha256=ref_sha,
+        )
         prop = store.create_proposal(
             tenant_id="acme",
             requester_principal="agent:acme:bot",
+            initiating_human="human:acme:ops",
             tool_name="bank.wire",
             tool_version="1.0.0",
             action_payload=action,
@@ -337,13 +390,13 @@ def run_v4_hitl_and_burnin_attacks() -> Dict[str, Any]:
             estimated_micro_usd=10_000,
             vault_policy=VolatileVaultPolicy.REACQUIRE_IMMUTABLE_REF,
             immutable_ref_uri="s3://inv/1",
-            immutable_ref_sha256=hashlib.sha256(ref).hexdigest(),
+            immutable_ref_sha256=ref_sha,
         )
         env = sign_approval_envelope(
             {
                 "approval_id": "ap-v4",
                 "tenant_id": "acme",
-                "action_sha256": compute_action_sha256(action),
+                "action_sha256": compute_action_sha256(canon_action),
                 "nonce": "nonce-race-v4",
                 "expires_at_ms": str(now[0] + 60_000),
                 "approver_id": "human:acme:cfo",
@@ -413,6 +466,10 @@ def run_v6_sandbox_and_webhook_attacks() -> Dict[str, Any]:
         ["docker", "run", "--network=host", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "img"],
         ["docker", "run", "-v", "/var/run/docker.sock:/var/run/docker.sock:ro", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "img"],
         ["docker", "run", "--cap-add=SYS_ADMIN", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "img"],
+        ["docker", "run", "alpine", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532"],
+        ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--volume=/:/host", "alpine"],
+        ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "-v", "/var/run:/x:ro", "alpine"],
+        ["docker", "run", "--read-only", "--read-only=false", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "alpine"],
     ]
     sb_ok = all(not AgentContainerProfile.validate_docker_args(a)[0] for a in bad_args)
     audit = CredentialFreeSandbox.audit_environment({"AWS_SECRET_ACCESS_KEY": "NEVER_ECHO_THIS"})
@@ -421,7 +478,7 @@ def run_v6_sandbox_and_webhook_attacks() -> Dict[str, Any]:
     td = tempfile.mkdtemp(prefix="zs_v6_wh_")
     try:
         now = 1_700_000_000
-        w = SignedWebhookWorker(secret=_TEST_KEY, dedupe_db_path=os.path.join(os.path.realpath(td), "wh.db"), clock_s=lambda: now)
+        w = SignedWebhookWorker(secret=_TEST_KEY, dedupe_db_path=os.path.join(os.path.realpath(td), "wh.db"), clock_s=lambda: now, single_coordinator=True)
         body = b'{"ok":true}'
         sig = sign_webhook_payload(_TEST_KEY, now, body, delivery_id="d2")
         bad_sig = not w.process(body=body, timestamp_header=str(now), signature_header="0" * 64, delivery_id="d0", handler=lambda p: p).accepted
@@ -455,7 +512,7 @@ def run_v7_latency_benchmarks(iterations: int = 200) -> Dict[str, Any]:
         for _ in range(min(iterations, 100)):
             t0 = time.perf_counter()
             r = ledger.reserve({"team": "lat"}, 1_000)
-            ledger.mark_dispatched(r.reservation_id)
+            ledger.mark_dispatched(r.reservation_id, audit_intent={"op": "bench"})
             ledger.settle(r.reservation_id, 900)
             bud_lits.append((time.perf_counter() - t0) * 1000.0)
         ledger.close()

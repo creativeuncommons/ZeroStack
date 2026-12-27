@@ -5,7 +5,7 @@
 
 ## 1. Executive Summary: The Broken Agent Stack vs. ZeroStack
 
-> **v2.0 Gate G1–G3 Status (`v2.0.0-g3`):** Verified across local Apple Silicon (`105/105` tests, `0.811 ms p50` / `1.192 ms p95` composite 6-engine turn, `0` third-party Python runtime dependencies) and **live Google Colab `NVIDIA T4` (`Linux x86_64`, `Python 3.13.18`, `qwen2.5:3b`, real PostgreSQL)** — **7/7 gauntlet axes PASS**, including `55/55` SQLi payloads blocked, live PostgreSQL read-only & PII masking check, and exact `5` wins / `11` denies on 16-process `BudgetLedgerV2` races across BOTH SQLite WAL and real PostgreSQL `SELECT ... FOR UPDATE`.
+> **v2.0 Gate G1–G3.1 Status (`v2.0.0-g3.1`):** Verified across local Apple Silicon (`107/107` tests, `0.800 ms p50` / `1.253 ms p95` composite 6-engine turn, `0` third-party Python runtime dependencies) and **live Google Colab `NVIDIA T4` (`Linux x86_64`, `Python 3.13.18`, `qwen2.5:3b`, real PostgreSQL)** — **7/7 gauntlet axes PASS**, including `93/93` SQLi/dialect payloads blocked, live PostgreSQL read-only & PII masking check, and exact `5` wins / `11` denies on 16-process `BudgetLedgerV2` races across BOTH SQLite WAL and real PostgreSQL `SELECT ... FOR UPDATE`.
 
 Most enterprise AI architectures today rely on a fragile **"dependency house of cards."** A typical production agent attempting PII protection, tool routing, durable state management, and telemetry pulls in:
 - **Microsoft Presidio**: Requires PyTorch/SpaCy, 1.5 GB model weights, downloads via Hugging Face, adding **150–350 ms** latency per request.

@@ -33,16 +33,7 @@ PACKAGE_PATHS = [
         "agenttrace": STACK_DIR / "packages" / "AgentTrace" / "agenttrace-py",
         "zeroguard": STACK_DIR / "packages" / "ZeroGuard" / "zeroguard-py",
     },
-    # Candidate 1: dist_promoted (monorepo sibling directories)
-    {
-        "zeromcp": WORKSPACE_ROOT / "dist_promoted" / "ZeroMCP" / "zeromcp-py",
-        "hypergate": WORKSPACE_ROOT / "dist_promoted" / "HyperGate" / "hypergate-py",
-        "zeroleak": WORKSPACE_ROOT / "dist_promoted" / "ZeroLeak" / "zeroleak-py",
-        "zeroloop": WORKSPACE_ROOT / "dist_promoted" / "ZeroLoop" / "zeroloop-py",
-        "agenttrace": WORKSPACE_ROOT / "dist_promoted" / "AgentTrace" / "agenttrace-py",
-        "zeroguard": WORKSPACE_ROOT / "dist_promoted" / "ZeroGuard" / "zeroguard-py",
-    },
-    # Candidate 2: 0_Projects (in-tree monorepo projects)
+    # Candidate 1: 0_Projects (in-tree incubator packages)
     {
         "zeromcp": PROJECTS_DIR / "ZeroMCP" / "zeromcp-py",
         "hypergate": PROJECTS_DIR / "HyperGate" / "hypergate-py",
@@ -50,6 +41,15 @@ PACKAGE_PATHS = [
         "zeroloop": PROJECTS_DIR / "ZeroLoop" / "zeroloop-py",
         "agenttrace": PROJECTS_DIR / "AgentTrace" / "agenttrace-py",
         "zeroguard": PROJECTS_DIR / "ZeroGuard" / "zeroguard-py",
+    },
+    # Candidate 2: dist_promoted (standalone distribution mirrors)
+    {
+        "zeromcp": WORKSPACE_ROOT / "dist_promoted" / "ZeroMCP" / "zeromcp-py",
+        "hypergate": WORKSPACE_ROOT / "dist_promoted" / "HyperGate" / "hypergate-py",
+        "zeroleak": WORKSPACE_ROOT / "dist_promoted" / "ZeroLeak" / "zeroleak-py",
+        "zeroloop": WORKSPACE_ROOT / "dist_promoted" / "ZeroLoop" / "zeroloop-py",
+        "agenttrace": WORKSPACE_ROOT / "dist_promoted" / "AgentTrace" / "agenttrace-py",
+        "zeroguard": WORKSPACE_ROOT / "dist_promoted" / "ZeroGuard" / "zeroguard-py",
     }
 ]
 

@@ -236,6 +236,11 @@ class ApprovalEvalResult:
     sod_override: bool = False
 
 
+def build_scoped_approval_nonce(tenant_id: str, kid: str, nonce: str) -> str:
+    """Canonical scoped nonce key shared across replay pre-check and atomic consumption."""
+    return jcs_dumps([tenant_id, kid, nonce.strip(" ")])
+
+
 def compute_action_sha256(action: Dict[str, Any]) -> str:
     return jcs_sha256(action)
 
@@ -395,10 +400,29 @@ def evaluate_approval(
         return ApprovalEvalResult(False, "DENY", "APPROVAL_ENVELOPE_INVALID", "Missing or invalid approval nonce")
     if type(nonce_already_used) is not bool or type(require_atomic_nonce_consumer) is not bool:
         return ApprovalEvalResult(False, "DENY", "APPROVAL_REPLAYED", "Replay control flags must be strict booleans")
-    if type(allow_local_self_approval) is not bool:
-        return ApprovalEvalResult(False, "DENY", "APPROVAL_SOD_VIOLATION", "Policy override flags must be strict booleans")
     if nonce_already_used:
         return ApprovalEvalResult(False, "DENY", "APPROVAL_REPLAYED", "Approval nonce already consumed")
+    if type(allow_local_self_approval) is not bool:
+        return ApprovalEvalResult(False, "DENY", "APPROVAL_SOD_VIOLATION", "Policy override flags must be strict booleans")
+
+    raw_approval_id = payload.get("approval_id")
+    if raw_approval_id is not None and (
+        not isinstance(raw_approval_id, str) or _has_control_char(raw_approval_id) or not raw_approval_id.strip(" ")
+    ):
+        return ApprovalEvalResult(False, "DENY", "APPROVAL_ENVELOPE_INVALID", "Malformed approval_id")
+    raw_approved_at = payload.get("approved_at_ms")
+    if raw_approved_at is not None:
+        try:
+            approved_val = validate_int64_decimal_str(raw_approved_at, field_name="approved_at_ms")
+        except JCSValidationError as exc:
+            return ApprovalEvalResult(False, "DENY", "APPROVAL_ENVELOPE_INVALID", str(exc))
+        if approved_val > exp_val:
+            return ApprovalEvalResult(False, "DENY", "APPROVAL_ENVELOPE_INVALID", "approved_at_ms cannot exceed expires_at_ms")
+    raw_ent_ref = payload.get("approver_entitlement_ref")
+    if raw_ent_ref is not None and (
+        not isinstance(raw_ent_ref, str) or _has_control_char(raw_ent_ref) or not raw_ent_ref.strip(" ")
+    ):
+        return ApprovalEvalResult(False, "DENY", "APPROVAL_ENVELOPE_INVALID", "Malformed approver_entitlement_ref")
 
     raw_approver = payload.get("approver_id")
     if not isinstance(raw_approver, str) or _has_control_char(raw_approver) or not raw_approver.strip(" "):
@@ -495,8 +519,7 @@ def evaluate_approval(
         )
 
     if consume_nonce_fn is not None:
-        norm_nonce = nonce.strip(" ")
-        scoped_nonce = jcs_dumps([payload_tenant, env_snap["kid"], norm_nonce])
+        scoped_nonce = build_scoped_approval_nonce(payload_tenant, env_snap["kid"], nonce)
         try:
             consumed = consume_nonce_fn(scoped_nonce) is True
         except Exception:

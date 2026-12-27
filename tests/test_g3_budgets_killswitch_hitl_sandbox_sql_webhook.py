@@ -90,7 +90,7 @@ def _budget_race_worker(db_path: str, idx: int, out_q: multiprocessing.Queue) ->
     ledger = BudgetLedgerV2(db_path, single_coordinator=True)
     try:
         res = ledger.reserve({"team": "t_race"}, 25_000)
-        ledger.mark_dispatched(res.reservation_id)
+        ledger.mark_dispatched(res.reservation_id, audit_intent={"worker": idx})
         ledger.settle(res.reservation_id, 25_000)
         out_q.put(("OK", idx))
     except BudgetError as exc:
@@ -257,7 +257,7 @@ class GateG3TestSuite(unittest.TestCase):
                 # Expire only RESERVED, never UNKNOWN_OUTCOME
                 r2 = ledger.reserve({"session": "s1", "team": "t1"}, 10_000, ttl_ms=1000)
                 r3 = ledger.reserve({"session": "s1", "team": "t1"}, 10_000, ttl_ms=1000)
-                ledger.mark_dispatched(r3.reservation_id)
+                ledger.mark_dispatched(r3.reservation_id, audit_intent={"op": "test_unknown"})
                 ledger.mark_unknown_outcome(r3.reservation_id)
                 now[0] += 2000
                 expired = ledger.expire_stale()
@@ -303,7 +303,7 @@ class GateG3TestSuite(unittest.TestCase):
         wall = [100_000]
         mono = [1_000]
         with tempfile.TemporaryDirectory() as td:
-            ctrl = KillswitchController(TEST_KEY, "ks-k1", db_path=os.path.join(os.path.realpath(td), "ks.db"), lease_duration_ms=5000, clock_ms=lambda: wall[0])
+            ctrl = KillswitchController(TEST_KEY, "ks-k1", db_path=os.path.join(os.path.realpath(td), "ks.db"), lease_duration_ms=5000, clock_ms=lambda: wall[0], single_coordinator=True)
             client = KillswitchClient({"ks-k1": TEST_KEY}, mono_clock_ms=lambda: mono[0], wall_clock_ms=lambda: wall[0])
             try:
                 # Fresh client starts unverified (restart fail-closed)
@@ -343,20 +343,32 @@ class GateG3TestSuite(unittest.TestCase):
                 ctrl.close()
 
     def test_hitl_atomic_store_and_dry_run_tracker(self):
+        from zerostack.hitl_runtime import build_canonical_approval_action
         now = [1_700_000_000_000]
         with tempfile.TemporaryDirectory() as td:
             db = os.path.join(os.path.realpath(td), "hitl.db")
             ledger = BudgetLedgerV2(db, single_coordinator=True, clock_ms=lambda: now[0])
-            store = HITLApprovalStore(ledger, clock_ms=lambda: now[0])
+            store = HITLApprovalStore(ledger, clock_ms=lambda: now[0], default_deployment_profile="Solo/Local")
             try:
                 ledger.configure_scope("team", "t1", 100_000)
                 pre = ledger.reserve({"team": "t1"}, 20_000)
                 ref_bytes = b"immutable-doc-v1"
                 ref_sha = hashlib.sha256(ref_bytes).hexdigest()
                 action = {"op": "refund", "amount_micro_usd": "20000"}
+                canon_act = build_canonical_approval_action(
+                    tenant_id="acme",
+                    requester_principal="agent:acme:bot1",
+                    initiating_human="human:acme:bob",
+                    tool_name="erp.refund",
+                    tool_version="1.0.0",
+                    canonical_args=action,
+                    immutable_ref_uri="s3://bucket/doc@v1",
+                    immutable_ref_sha256=ref_sha,
+                )
                 prop = store.create_proposal(
                     tenant_id="acme",
                     requester_principal="agent:acme:bot1",
+                    initiating_human="human:acme:bob",
                     tool_name="erp.refund",
                     tool_version="1.0.0",
                     action_payload=action,
@@ -374,7 +386,7 @@ class GateG3TestSuite(unittest.TestCase):
                     {
                         "approval_id": "ap-1",
                         "tenant_id": "acme",
-                        "action_sha256": compute_action_sha256(action),
+                        "action_sha256": compute_action_sha256(canon_act),
                         "nonce": "nonce-hitl-1",
                         "expires_at_ms": str(now[0] + 60_000),
                         "approver_id": "human:acme:alice",
@@ -401,7 +413,7 @@ class GateG3TestSuite(unittest.TestCase):
                 self.assertEqual(bad_ref.error_code, "APPROVAL_DIGEST_MISMATCH")
                 self.assertEqual(ledger.get_scope_balance("team", "t1")["reserved_micro_usd"], 0)
 
-                # SoD violation (approver == initiating_human) rolls back reservation & nonce
+                # SoD violation (caller attempting to contradict bound initiating_human) rolls back reservation & nonce
                 bad_sod = store.authorize_and_dispatch(
                     proposal_id=prop.proposal_id,
                     approval_envelope=env,
@@ -708,7 +720,7 @@ class GateG3TestSuite(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             db = os.path.join(os.path.realpath(td), "h_r1.db")
             ledger = BudgetLedgerV2(db, single_coordinator=True)
-            store = HITLApprovalStore(ledger)
+            store = HITLApprovalStore(ledger, default_deployment_profile="Solo/Local")
             try:
                 with self.assertRaises(BudgetError):
                     store.create_proposal(
@@ -737,7 +749,7 @@ class GateG3TestSuite(unittest.TestCase):
 
         # P0-04: bound delivery_id inside webhook HMAC rejects swapped delivery_id
         with tempfile.TemporaryDirectory() as td:
-            w = SignedWebhookWorker(secret=TEST_KEY, dedupe_db_path=os.path.join(os.path.realpath(td), "wb.db"), bind_delivery_id=True, clock_s=lambda: 1_700_000_000)
+            w = SignedWebhookWorker(secret=TEST_KEY, dedupe_db_path=os.path.join(os.path.realpath(td), "wb.db"), bind_delivery_id=True, clock_s=lambda: 1_700_000_000, single_coordinator=True)
             try:
                 body = b'{"x":1}'
                 sig = sign_webhook_payload(TEST_KEY, 1_700_000_000, body, delivery_id="real-id")
@@ -754,7 +766,7 @@ class GateG3TestSuite(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             db = os.path.join(os.path.realpath(td), "outer.db")
             ledger = BudgetLedgerV2(db, single_coordinator=True)
-            store = HITLApprovalStore(ledger)
+            store = HITLApprovalStore(ledger, default_deployment_profile="Solo/Local")
             ledger.configure_scope("team", "t_out", 50_000)
             action = {"op": "send", "amount_micro_usd": "1000"}
             prop = store.create_proposal(
@@ -796,7 +808,7 @@ class GateG3TestSuite(unittest.TestCase):
             # P1-06: allow_unbudgeted=False without ledger fails closed
             wh_nob = SignedWebhookWorker(
                 secret=TEST_KEY, dedupe_db_path=os.path.join(os.path.realpath(td), "nb.db"),
-                allow_unbudgeted=False, clock_s=lambda: 1_700_000_000,
+                allow_unbudgeted=False, clock_s=lambda: 1_700_000_000, single_coordinator=True,
             )
             try:
                 rnb = wh_nob.process(
@@ -814,11 +826,11 @@ class GateG3TestSuite(unittest.TestCase):
             hw_db = os.path.join(os.path.realpath(td), "hw.db")
             wall = [50_000]
             ctrl = KillswitchController(TEST_KEY, "hw1", lease_duration_ms=5_000, clock_ms=lambda: wall[0])
-            c1 = KillswitchClient({"hw1": TEST_KEY}, wall_clock_ms=lambda: wall[0], high_water_db_path=hw_db)
+            c1 = KillswitchClient({"hw1": TEST_KEY}, wall_clock_ms=lambda: wall[0], high_water_db_path=hw_db, single_coordinator=True)
             k_env, _ = ctrl.set_scope_state("global", "all", killed=True, reason="lockdown")
             self.assertTrue(c1.apply_envelope(k_env).accepted)
             # Restarted client loads active_killed=True -> MUST deny even health check!
-            c2 = KillswitchClient({"hw1": TEST_KEY}, wall_clock_ms=lambda: wall[0], high_water_db_path=hw_db)
+            c2 = KillswitchClient({"hw1": TEST_KEY}, wall_clock_ms=lambda: wall[0], high_water_db_path=hw_db, single_coordinator=True)
             self.assertEqual(
                 c2.check({"global": "all"}, is_sensitive_or_mutating=False, is_authorized_health_check=True).error_code,
                 "KILLSWITCH_ACTIVE",
@@ -853,6 +865,542 @@ class GateG3TestSuite(unittest.TestCase):
                 elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                     top = node.module.split(".")[0]
                     self.assertIn(top, stdlib | allowed_local, f"Non-stdlib import {top} in {path.name}")
+
+    def test_g3_1_reconciled_security_and_parity_regressions(self):
+        # 1. Shared Gate G3.1 SQL lexical/Unicode/restricted vectors
+        g31 = self.vectors["gate_g3_1_conformance"]
+        for c in g31["sql_vectors"]:
+            if c["expected_ok"]:
+                validate_readonly_sql(c["sql"], dialect=c["dialect"], allow_show=c["allow_show"])
+            else:
+                with self.assertRaises(SQLValidationError, msg=c["id"]):
+                    validate_readonly_sql(c["sql"], dialect=c["dialect"], allow_show=c["allow_show"])
+
+        # 2. P0-2 Structural Docker run validator + builder self-validation + expanded env audit
+        for bad_args in (
+            ["docker", "run", "alpine", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--volume=/:/host", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "-v", "/var/run:/x:ro", "alpine"],
+            ["docker", "run", "--read-only", "--read-only=false", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges:false", "--user=65532:65532", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--mount=type=bind,source=/,target=/tmp/host", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=0:0", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--device=/dev/kmsg", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--env-file=.env", "alpine"],
+        ):
+            ok, _ = AgentContainerProfile.validate_docker_args(bad_args)
+            self.assertFalse(ok, f"Docker validator allowed unsafe args: {bad_args}")
+        good_args = AgentContainerProfile(image="alpine:3.20").build_docker_args()
+        self.assertTrue(AgentContainerProfile.validate_docker_args(good_args)[0])
+        rep_env = CredentialFreeSandbox.audit_environment({"HF_TOKEN": "hf_secret", "VAULT_TOKEN": "hvs.x", "MYSQL_PWD": "pw"})
+        self.assertFalse(rep_env.clean)
+        self.assertEqual(set(rep_env.flagged_var_names), {"HF_TOKEN", "VAULT_TOKEN", "MYSQL_PWD"})
+
+        # 3. P0-3, P0-4, P1-8, P1-10 Hardened ReadOnlyGitConnector
+        import subprocess as _sp
+        with tempfile.TemporaryDirectory() as td:
+            repo = os.path.join(os.path.realpath(td), "repo")
+            os.makedirs(repo)
+            _sp.run(["git", "init", repo], check=True, capture_output=True)
+            _sp.run(["git", "-C", repo, "config", "user.email", "t@example.org"], check=True)
+            _sp.run(["git", "-C", repo, "config", "user.name", "Test"], check=True)
+            with open(os.path.join(repo, "a.txt"), "w", encoding="utf-8") as f:
+                f.write("hello\n")
+            _sp.run(["git", "-C", repo, "add", "a.txt"], check=True)
+            _sp.run(["git", "-C", repo, "commit", "-m", "init"], check=True, capture_output=True)
+
+            gc = ReadOnlyGitConnector(repo, allowed_root=os.path.realpath(td))
+            with self.assertRaises(Exception) as ctx:
+                gc.run("diff", ["/dev/null", "/etc/passwd"])
+            self.assertIn("GIT_PATH_DENIED", str(ctx.exception))
+            # branch with positional args is forced to --list (does NOT create a branch!)
+            br = gc.run("branch", ["evil_branch", "HEAD"])
+            self.assertNotIn("evil_branch", _sp.check_output(["git", "-C", repo, "branch", "--list"], text=True))
+            # .git/config executable key refused
+            _sp.run(["git", "-C", repo, "config", "core.fsmonitor", "/bin/true"], check=True)
+            with self.assertRaises(Exception) as ctx:
+                ReadOnlyGitConnector(repo, allowed_root=os.path.realpath(td))
+            self.assertIn("GIT_UNTRUSTED_CONFIG", str(ctx.exception))
+
+        # 4. P1-D SQL column masking & byte cap on 0 rows + P1-6 autocommit rejection
+        class _ACConn:
+            @property
+            def autocommit(self):
+                return True
+            def cursor(self):
+                raise AssertionError("Should not open cursor when autocommit cannot be disabled")
+            def rollback(self):
+                pass
+            def close(self):
+                pass
+        with self.assertRaises(SQLAdapterError) as ctx:
+            PEP249ReadOnlyAdapter(lambda: _ACConn(), dialect="postgres").execute("SELECT 1")
+        self.assertEqual(ctx.exception.code, "SQL_READONLY_VIOLATION")
+
+        z_eng = ThreeRepMasker(zeroleak.ZeroLeak())
+        fake_log = []
+        ad_col = PEP249ReadOnlyAdapter(
+            lambda: _FakePEP249Conn(fake_log, [], ["alice@acme-corp.org"]),
+            dialect="sqlite",
+            masker=z_eng,
+            max_bytes=5,
+        )
+        col_res = ad_col.execute("SELECT 1")
+        self.assertTrue(col_res.truncated)
+        self.assertNotIn("alice@acme-corp.org", "".join(col_res.columns))
+
+        # 5. P1-1, P1-3, P1-4, P1-A/B/C HITL BYOK vault, zero plaintext, initiator binding, §7.3 precedence, reauth
+        from zerostack.byok import BYOKGuard
+        class _XorTestProvider:
+            def active_key_id(self):
+                return "k-test"
+            def encrypt(self, pt, aad, kid):
+                n = b"0123456789ab"
+                ct = bytes(b ^ 0x5A for b in pt)
+                return ct, n
+            def decrypt(self, ct, nonce, aad, kid):
+                return bytes(b ^ 0x5A for b in ct)
+        with tempfile.TemporaryDirectory() as td:
+            db = os.path.join(os.path.realpath(td), "hitl31.db")
+            ledger = BudgetLedgerV2(db, single_coordinator=True)
+            ledger.configure_scope("team", "t_h", 100_000)
+            revoked = [False]
+            ks_ctrl_h = KillswitchController(TEST_KEY, "ksh1", lease_duration_ms=60_000)
+            ks_cli_h = KillswitchClient({"ksh1": TEST_KEY})
+            for st_k, sid_k in (("global", "all"), ("tenant", "acme"), ("tool", "erp.refund"), ("agent", "agent:acme:bot")):
+                ks_cli_h.apply_envelope(ks_ctrl_h.issue_heartbeat(st_k, sid_k, lease_duration_ms=60_000))
+            store = HITLApprovalStore(
+                ledger,
+                byok_guard=BYOKGuard(provider=_XorTestProvider()),
+                enforcer_check_fn=lambda ctx: (False, "TOOL_REVOKED_DENIED", "revoked") if revoked[0] else (True, None, ""),
+                killswitch_client=ks_cli_h,
+                approver_entitlement_fn=lambda app_id, ref, act: app_id in ("human:acme:bob", "human:acme:alice"),
+            )
+            from zerostack.hitl_runtime import build_canonical_approval_action
+            action = {"tenant_id": "acme", "requester_principal": "agent:acme:bot", "initiating_human": "human:acme:alice", "secret_arg": "TOP_SECRET_VAL"}
+            canon_action = build_canonical_approval_action(
+                tenant_id="acme", requester_principal="agent:acme:bot",
+                initiating_human="human:acme:alice", tool_name="erp.refund",
+                tool_version="1.0.0", canonical_args={"secret_arg": "TOP_SECRET_VAL"},
+            )
+            prop = store.create_proposal(
+                tenant_id="acme", requester_principal="agent:acme:bot",
+                initiating_human="human:acme:alice",
+                tool_name="erp.refund", tool_version="1.0.0",
+                action_payload=action, scopes={"team": "t_h"}, estimated_micro_usd=500,
+                vault_policy=VolatileVaultPolicy.BYOK_ENCRYPTED,
+            )
+            # Zero plaintext in DB!
+            raw_json = ledger._sqlite_conn.execute("SELECT action_json FROM hitl_proposals WHERE proposal_id = ?", (prop.proposal_id,)).fetchone()[0]
+            self.assertNotIn("TOP_SECRET_VAL", raw_json)
+
+            # Spoofing initiating_human denied
+            alice_env = sign_approval_envelope(
+                {
+                    "approval_id": "ap-spoof", "tenant_id": "acme",
+                    "action_sha256": compute_action_sha256(canon_action),
+                    "nonce": "n-spoof", "expires_at_ms": "9999999999999",
+                    "approver_id": "human:acme:alice", "approved_at_ms": "1000",
+                    "approver_entitlement_ref": "role:ops",
+                },
+                TEST_KEY, "k1",
+            )
+            res_spoof = store.authorize_and_dispatch(
+                proposal_id=prop.proposal_id, approval_envelope=alice_env, keyring={"k1": TEST_KEY},
+                requester_principal="agent:acme:bot", initiating_human="human:acme:bob",
+                approver_entitled=True, current_action_payload=action,
+            )
+            self.assertFalse(res_spoof.allowed)
+            self.assertEqual(res_spoof.error_code, "APPROVAL_SOD_VIOLATION")
+
+            # Pending tool revocation denies execution WITHOUT consuming nonce
+            bob_env = sign_approval_envelope(
+                {
+                    "approval_id": "ap-ok", "tenant_id": "acme",
+                    "action_sha256": compute_action_sha256(canon_action),
+                    "nonce": "n-live", "expires_at_ms": "9999999999999",
+                    "approver_id": "human:acme:bob", "approved_at_ms": "1000",
+                    "approver_entitlement_ref": "role:ops",
+                },
+                TEST_KEY, "k1",
+            )
+            revoked[0] = True
+            res_rev = store.authorize_and_dispatch(
+                proposal_id=prop.proposal_id, approval_envelope=bob_env, keyring={"k1": TEST_KEY},
+                requester_principal="agent:acme:bot", approver_entitled=True, current_action_payload=action,
+            )
+            self.assertFalse(res_rev.allowed)
+            self.assertEqual(res_rev.error_code, "TOOL_REVOKED_DENIED")
+            revoked[0] = False
+            res_ok = store.authorize_and_dispatch(
+                proposal_id=prop.proposal_id, approval_envelope=bob_env, keyring={"k1": TEST_KEY},
+                requester_principal="agent:acme:bot", approver_entitled=True, current_action_payload=action,
+            )
+            self.assertTrue(res_ok.allowed, res_ok.reason)
+            self.assertIsNotNone(res_ok.recovered_action)
+            self.assertEqual(res_ok.recovered_action["canonical_args"]["secret_arg"], "TOP_SECRET_VAL")
+            # Replaying consumed nonce hits APPROVAL_REPLAYED even when SoD/entitlement fail!
+            res_rep = store.authorize_and_dispatch(
+                proposal_id=prop.proposal_id, approval_envelope=bob_env, keyring={"k1": TEST_KEY},
+                requester_principal="agent:acme:bot", approver_entitled=False, current_action_payload=action,
+            )
+            self.assertEqual(res_rep.error_code, "APPROVAL_REPLAYED")
+            ledger.close()
+
+        # 6. P1-15 & Elevated P2: KillswitchController Enterprise durable check + equal-gen renewal DB persist
+        with self.assertRaises(ValueError):
+            KillswitchController(TEST_KEY, "k1", deployment_profile="Enterprise Multi-Host VPC")
+        with tempfile.TemporaryDirectory() as td:
+            wall = [100_000]
+            mono = [1_000]
+            hw = os.path.join(os.path.realpath(td), "hw_ren.db")
+            ctrl = KillswitchController(TEST_KEY, "k1", lease_duration_ms=5_000, clock_ms=lambda: wall[0])
+            c = KillswitchClient({"k1": TEST_KEY}, mono_clock_ms=lambda: mono[0], wall_clock_ms=lambda: wall[0], high_water_db_path=hw, single_coordinator=True)
+            hb1 = ctrl.issue_heartbeat("global", "all", lease_duration_ms=5_000)
+            c.apply_envelope(hb1)
+            wall[0] += 2_000
+            mono[0] += 2_000
+            hb2 = ctrl.issue_heartbeat("global", "all", lease_duration_ms=5_000)
+            self.assertTrue(c.apply_envelope(hb2, from_authority_heartbeat=True).lease_renewed)
+            # Verify persisted issued_at_ms actually advanced in ks_high_water!
+            row_iss = c._hw_conn.execute("SELECT issued_at_ms FROM ks_high_water WHERE scope_key='global:all'").fetchone()[0]
+            self.assertEqual(int(row_iss), 102_000)
+
+        # 7. P1-17, P1-18, P1-19, P1-20: Gateway raw stream caps, egress target check, lifecycle hooks, real HTTP SSE framing
+        from gateway_v2 import GatewayV2Dispatcher, PrivateGatewayV2Server
+        import urllib.request as _urlreq
+        now_ms = 1_700_000_000_000
+        rp = RetentionPolicy([
+            RetentionAttestation(
+                route_id="r-sse", provider="openai", protocol="openai", endpoint="/v1/chat/completions",
+                model="gpt-test", region="us", account_or_project="acct-1", owner="ops",
+                verified_at_ms=now_ms - 1000, expires_at_ms=now_ms + 60_000,
+                zdr_contractual_attestation_ref="ref://zdr", feature_eligibility=frozenset({"chat_completions", "streaming"}),
+            )
+        ])
+        ep_deny = EgressPolicy([EgressRule(allowed_cidrs=("198.51.100.0/24",), allowed_hosts=("allowed.internal",), allowed_ports=(443,))])
+        hook_log = []
+        disp_deny = GatewayV2Dispatcher(
+            retention_policy=rp,
+            egress_policy=ep_deny,
+            route_selector=lambda proto, body: "r-sse",
+            route_account_resolver=lambda r: "acct-1",
+            route_url_resolver=lambda r: "https://evil.example.org/v1/chat/completions",
+            stream_transport=lambda *a: iter([]),
+            transport_enforces_egress=True,
+            require_auth=False,
+            allow_unmasked=True,
+            allow_unbudgeted=True,
+            clock_ms=lambda: now_ms,
+        )
+        r_ed = disp_deny.dispatch("POST", "/v1/chat/completions", {"model": "gpt-test", "stream": True, "messages": [{"role": "user", "content": "hi"}]}, {})
+        self.assertEqual(r_ed.status, 403)
+        self.assertEqual(r_ed.body["error"]["code"], "EGRESS_DESTINATION_DENIED")
+
+        disp_sse = GatewayV2Dispatcher(
+            retention_policy=rp,
+            egress_policy=ep_deny,
+            route_selector=lambda proto, body: "r-sse",
+            route_account_resolver=lambda r: "acct-1",
+            route_url_resolver=lambda r: "https://allowed.internal/v1/chat/completions",
+            stream_transport=lambda *a: iter([{"id": "c1", "choices": [{"index": 0, "delta": {"content": "hello"}}]}]),
+            stream_accounting_hooks={
+                "reserve": lambda i, r, idn: (hook_log.append("reserve") or "tok-1"),
+                "dispatch": lambda t, r, idn: hook_log.append("dispatch"),
+                "release": lambda t: hook_log.append("release"),
+                "settle": lambda t, evs: hook_log.append(("settle", len(evs))),
+                "mark_unknown_outcome": lambda t, reason: hook_log.append(("unknown", reason)),
+            },
+            transport_enforces_egress=True,
+            require_auth=False,
+            allow_unmasked=True,
+            clock_ms=lambda: now_ms,
+        )
+        import http.client as _hc
+        srv = PrivateGatewayV2Server(disp_sse, host="127.0.0.1", port=0)
+        srv.start()
+        try:
+            port = srv._server.server_address[1]
+            conn = _hc.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                body_b = json.dumps({"model": "gpt-test", "stream": True, "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+                conn.request("POST", "/v1/chat/completions", body=body_b, headers={"Content-Type": "application/json"})
+                resp = conn.getresponse()
+                ct = resp.getheader("Content-Type", "")
+                raw_sse = resp.read().decode("utf-8")
+                self.assertEqual(resp.status, 200, raw_sse)
+                self.assertIn("text/event-stream", ct)
+                self.assertNotIn("application/json", ct)
+                self.assertIn("data: {", raw_sse)
+                self.assertIn("data: [DONE]", raw_sse)
+            finally:
+                conn.close()
+            self.assertEqual(hook_log, ["reserve", "dispatch", ("settle", 1)])
+        finally:
+            srv.stop()
+
+    def test_g3_1_r3_closure_regressions(self):
+        from zerostack.hitl_runtime import build_canonical_approval_action
+        from budget_v2 import PostgresBudgetBackend
+        from gateway_v2 import GatewayV2Dispatcher
+        from zerostack.byok import evaluate_approval
+
+        # 1. PG shared cursor rowcount capture BEFORE RELEASE SAVEPOINT resets rowcount to -1
+        class _SharedPgCursor:
+            def __init__(self, state):
+                self._state = state
+                self.rowcount = -1
+                self._last = None
+            def execute(self, sql, params=None):
+                s = " ".join(sql.split()).upper()
+                if s.startswith("CREATE TABLE"):
+                    self.rowcount = -1
+                elif "ON CONFLICT (IDEMPOTENCY_KEY) DO NOTHING" in s:
+                    if params[1] in self._state["idem"]:
+                        self.rowcount = 0
+                    else:
+                        self._state["idem"][params[1]] = (params[0], params[2], params[3], params[4], params[5], params[6], params[7])
+                        self.rowcount = 1
+                elif s.startswith("RELEASE SAVEPOINT") or s.startswith("SAVEPOINT") or s.startswith("ROLLBACK TO SAVEPOINT"):
+                    # Mimic psycopg2 resetting shared cursor.rowcount to -1
+                    self.rowcount = -1
+                elif "SELECT LIMIT_MICRO_USD" in s:
+                    self._last = self._state["scopes"].get((params[0], params[1]))
+                    self.rowcount = 1 if self._last else 0
+                elif "UPDATE" in s and "_SCOPES" in s:
+                    k = (params[2], params[3])
+                    lim, comm, _resv, brk = self._state["scopes"][k]
+                    self._state["scopes"][k] = (lim, comm, params[0], brk)
+                    self.rowcount = 1
+                elif "WHERE IDEMPOTENCY_KEY =" in s:
+                    if params[0] in self._state["idem"]:
+                        # Simulate winner appearing right on conflict lookup
+                        w = self._state["idem"][params[0]]
+                        self._last = (w[0], params[0], w[1], w[2], None, 0, False, False, w[3], w[4], w[5], w[6], None, None, None)
+                    else:
+                        self._last = None
+                else:
+                    self.rowcount = 0
+            def fetchone(self):
+                return self._last
+            def fetchall(self):
+                return []
+            def close(self):
+                pass
+        class _SharedPgConn:
+            def __init__(self, state):
+                self._state = state
+                self.autocommit = False
+                self._cur = _SharedPgCursor(state)
+            def cursor(self):
+                return self._cur
+            def commit(self):
+                pass
+            def rollback(self):
+                pass
+            def close(self):
+                pass
+        st = {
+            "scopes": {("team", "pg1"): (100_000, 0, 0, False)},
+            "idem": {"ik-win": ("res-winner", "RESERVED", 40_000, '[["team","pg1"]]', 1000, 9999999, 1000)},
+        }
+        pg_b = PostgresBudgetBackend(lambda: _SharedPgConn(st), table_prefix="t_pg_")
+        pg_l = BudgetLedgerV2(pg_backend=pg_b, clock_ms=lambda: 1000)
+        # Force the INSERT conflict path by returning None on the initial pre-check only
+        orig_fetchone = pg_b._get_conn()._cur.fetchone
+        seen_sel = [0]
+        def _race_fetchone():
+            seen_sel[0] += 1
+            if seen_sel[0] == 1:
+                return None  # simulate concurrent winner arriving between pre-check and INSERT
+            return orig_fetchone()
+        pg_b._get_conn()._cur.fetchone = _race_fetchone
+        winner = pg_l.reserve({"team": "pg1"}, 40_000, idempotency_key="ik-win")
+        self.assertEqual(winner.reservation_id, "res-winner")
+        # Scope reserved balance MUST be rolled back to 0 (no phantom +40_000 leak!)
+        self.assertEqual(st["scopes"][("team", "pg1")][2], 0)
+        pg_l.close()
+
+        # 2. HITL Enterprise requires enforcer_check_fn + killswitch_client; cross-tool swap blocked by §7.1 9-field canonical action
+        with tempfile.TemporaryDirectory() as td:
+            db = os.path.join(os.path.realpath(td), "h3.db")
+            ledger = BudgetLedgerV2(db, single_coordinator=True)
+            ledger.configure_scope("team", "t3", 50_000)
+            with self.assertRaises(ValueError):
+                HITLApprovalStore(ledger)  # missing enforcer_check_fn & killswitch_client
+            ks_c = KillswitchController(TEST_KEY, "k3", lease_duration_ms=60_000)
+            ks_cli = KillswitchClient({"k3": TEST_KEY})
+            for stk, sdk in (("global", "all"), ("tenant", "acme"), ("tool", "report.read"), ("tool", "account.delete"), ("agent", "agent:acme:bot")):
+                ks_cli.apply_envelope(ks_c.issue_heartbeat(stk, sdk, lease_duration_ms=60_000))
+            store = HITLApprovalStore(
+                ledger,
+                enforcer_check_fn=lambda ctx: (True, None, ""),
+                killswitch_client=ks_cli,
+                approver_entitlement_fn=lambda app_id, ref, act: True,
+            )
+            p_a = store.create_proposal(
+                tenant_id="acme", requester_principal="agent:acme:bot", initiating_human="human:acme:u1",
+                tool_name="report.read", tool_version="1.0.0", action_payload={"id": 5},
+                scopes={"team": "t3"}, estimated_micro_usd=100,
+            )
+            p_b = store.create_proposal(
+                tenant_id="acme", requester_principal="agent:acme:bot", initiating_human="human:acme:u1",
+                tool_name="account.delete", tool_version="1.0.0", action_payload={"id": 5},
+                scopes={"team": "t3"}, estimated_micro_usd=100,
+            )
+            self.assertNotEqual(p_a.action_sha256, p_b.action_sha256)
+            env_a = sign_approval_envelope({
+                "approval_id": "ap-a", "tenant_id": "acme", "action_sha256": p_a.action_sha256,
+                "nonce": "n-a", "expires_at_ms": "9999999999999",
+                "approver_id": "human:acme:boss", "approved_at_ms": "1000", "approver_entitlement_ref": "role:admin",
+            }, TEST_KEY, "k1")
+            swap = store.authorize_and_dispatch(
+                proposal_id=p_b.proposal_id, approval_envelope=env_a, keyring={"k1": TEST_KEY},
+                requester_principal="agent:acme:bot", approver_entitled=True, current_action_payload={"id": 5},
+            )
+            self.assertFalse(swap.allowed)
+            self.assertEqual(swap.error_code, "APPROVAL_DIGEST_MISMATCH")
+            # Caller cannot omit tool scope via killswitch_scopes override
+            ks_c.set_scope_state("tool", "report.read", killed=True, reason="incident")
+            ks_cli.apply_envelope(ks_c.set_scope_state("tool", "report.read", killed=True, reason="incident")[0])
+            ks_bypass = store.authorize_and_dispatch(
+                proposal_id=p_a.proposal_id, approval_envelope=env_a, keyring={"k1": TEST_KEY},
+                requester_principal="agent:acme:bot", approver_entitled=True, current_action_payload={"id": 5},
+                killswitch_scopes={"global": "all"},
+            )
+            self.assertFalse(ks_bypass.allowed)
+            self.assertEqual(ks_bypass.error_code, "KILLSWITCH_ACTIVE")
+            # allow_stored_action_only forbidden outside Solo/Local
+            no_live = store.authorize_and_dispatch(
+                proposal_id=p_a.proposal_id, approval_envelope=env_a, keyring={"k1": TEST_KEY},
+                requester_principal="agent:acme:bot", approver_entitled=True,
+                current_action_payload=None, allow_stored_action_only=True,
+            )
+            self.assertFalse(no_live.allowed)
+            self.assertEqual(no_live.error_code, "APPROVAL_DIGEST_MISMATCH")
+            # byok.evaluate_approval checks nonce_already_used BEFORE allow_local_self_approval type check
+            ev_rep = evaluate_approval(
+                envelope=env_a, keyring={"k1": TEST_KEY}, computed_action_sha256=p_a.action_sha256,
+                now_ms="2000", requester_principal="agent:acme:bot", initiating_human="human:acme:u1",
+                nonce_already_used=True, allow_local_self_approval="not-a-bool",  # type: ignore[arg-type]
+            )
+            self.assertEqual(ev_rep.error_code, "APPROVAL_REPLAYED")
+            ledger.close()
+
+        # 3. Docker mount alias shadowing, // root, child denylist, env secrets, security-opt, log-driver, resource limits
+        for bad_d in (
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--memory=256m", "--pids-limit=64", "--tmpfs=/tmp:rw,noexec,nosuid", "--mount=type=bind,source=/safe,src=/var/run/docker.sock,target=/x,readonly", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--memory=256m", "--pids-limit=64", "--tmpfs=/tmp:rw,noexec,nosuid", "--mount=type=bind,source=/safe,target=/x,readonly,ro=false", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--memory=256m", "--pids-limit=64", "--tmpfs=/tmp:rw,noexec,nosuid", "-v", "//:/host:ro", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--memory=256m", "--pids-limit=64", "--tmpfs=/tmp:rw,noexec,nosuid", "-v", "/etc/shadow:/s:ro", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--memory=256m", "--pids-limit=64", "--tmpfs=/tmp:rw,noexec,nosuid", "-v", "/root/.ssh:/k:ro", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--memory=256m", "--pids-limit=64", "--tmpfs=/tmp:rw,noexec,nosuid", "-v", "/var/lib/docker:/d:ro", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--memory=256m", "--pids-limit=64", "--tmpfs=/tmp:rw,noexec,nosuid", "-e", "AWS_SECRET_ACCESS_KEY", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--security-opt=label=disable", "--user=65532:65532", "--memory=256m", "--pids-limit=64", "--tmpfs=/tmp:rw,noexec,nosuid", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--log-driver=syslog", "--user=65532:65532", "--memory=256m", "--pids-limit=64", "--tmpfs=/tmp:rw,noexec,nosuid", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--memory=256m", "--pids-limit=64", "--tmpfs=/tmp:rw,exec,nosuid", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "alpine"],
+        ):
+            ok_d, _ = AgentContainerProfile.validate_docker_args(bad_d)
+            self.assertFalse(ok_d, f"Docker validator allowed R3 bypass: {bad_d}")
+
+        # 4. ReadOnlyGitConnector: filter "a=b" clean & re-audit in run()
+        import subprocess as _sp
+        with tempfile.TemporaryDirectory() as td:
+            repo = os.path.join(os.path.realpath(td), "grepo")
+            os.makedirs(repo)
+            _sp.run(["git", "init", repo], check=True, capture_output=True)
+            _sp.run(["git", "-C", repo, "config", "user.email", "t@example.org"], check=True)
+            _sp.run(["git", "-C", repo, "config", "user.name", "Test"], check=True)
+            Path(os.path.join(repo, "f.txt")).write_text("hi\n", encoding="utf-8")
+            _sp.run(["git", "-C", repo, "add", "f.txt"], check=True)
+            _sp.run(["git", "-C", repo, "commit", "-m", "init"], check=True, capture_output=True)
+            gc = ReadOnlyGitConnector(repo, allowed_root=repo)
+            with open(os.path.join(repo, ".git", "config"), "a", encoding="utf-8") as cf:
+                cf.write('[filter "a=b"]\n\tclean = /bin/true\n')
+            with self.assertRaises(GitConnectorError):
+                gc.run("status", ["--short"])
+
+        # 5. Killswitch :memory: rejected in Enterprise, close() blocks mutations, kill stays active in memory on DB error
+        with self.assertRaises(ValueError):
+            KillswitchController(TEST_KEY, "k-mem", db_path=":memory:", deployment_profile="Enterprise Multi-Host VPC")
+        ks_c2 = KillswitchController(TEST_KEY, "k-cl")
+        ks_c2.close()
+        with self.assertRaises(RuntimeError):
+            ks_c2.issue_heartbeat("global", "all")
+        with tempfile.TemporaryDirectory() as td:
+            hw_f = os.path.join(os.path.realpath(td), "hw_fail.db")
+            cli_f = KillswitchClient({"k-fl": TEST_KEY}, high_water_db_path=hw_f, single_coordinator=True)
+            ctrl_f = KillswitchController(TEST_KEY, "k-fl")
+            cli_f.apply_envelope(ctrl_f.issue_heartbeat("global", "all", lease_duration_ms=60_000))
+            cli_f._hw_conn.close()  # force DB write failure on next kill
+            k_env_f, _ = ctrl_f.set_scope_state("global", "all", killed=True, reason="outage")
+            res_kf = cli_f.apply_envelope(k_env_f)
+            self.assertEqual(res_kf.error_code, "KILLSWITCH_PERSIST_ERROR")
+            self.assertEqual(cli_f.check({"global": "all"}).error_code, "KILLSWITCH_ACTIVE")
+
+        # 5b. R3 post-closure: sandbox ancestor/dotdir/new-env, webhook skew error code, HITL contradictory metadata
+        for bad_r3p in (
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--memory=256m", "--pids-limit=64", "--tmpfs=/tmp:rw,noexec,nosuid", "-v", "/var:/v:ro", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--memory=256m", "--pids-limit=64", "--tmpfs=/tmp:rw,noexec,nosuid", "-v", "/home/u/.ssh:/k:ro", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--memory=256m", "--pids-limit=64", "--tmpfs=/tmp:rw,noexec,nosuid", "-e", "GITLAB_TOKEN", "alpine"],
+            ["docker", "run", "--read-only", "--cap-drop=ALL", "--network=none", "--security-opt=no-new-privileges", "--user=65532:65532", "--memory=256m", "--pids-limit=64", "--tmpfs=/tmp:rw,noexec,nosuid", "-e", "AWS_ACCESS_KEY_ID", "alpine"],
+        ):
+            self.assertFalse(AgentContainerProfile.validate_docker_args(bad_r3p)[0], bad_r3p)
+        ok_sk, err_sk, _ = verify_webhook_signature(TEST_KEY, "1700000000", "0" * 64, b"{}", now_s=1700000000, max_skew_s=999)
+        self.assertFalse(ok_sk)
+        self.assertEqual(err_sk, "WEBHOOK_CONFIG_INVALID")
+
+        # 6. Webhook Enterprise defaults allow_unbudgeted=False & requires bind_delivery_id=True
+        with self.assertRaises(ValueError):
+            SignedWebhookWorker(secret=TEST_KEY, dedupe_db_path=":memory:", bind_delivery_id=False, deployment_profile="Enterprise Multi-Host VPC", single_coordinator=True)
+
+        # 7. Gateway streaming: egress without resolver fails closed; incomplete hooks fail closed; settle failure returns 502
+        now_ms = 1_700_000_000_000
+        rp = RetentionPolicy([
+            RetentionAttestation(
+                route_id="r-s3", provider="openai", protocol="openai", endpoint="/v1/chat/completions",
+                model="gpt-test", region="us", account_or_project="acct-1", owner="ops",
+                verified_at_ms=now_ms - 1000, expires_at_ms=now_ms + 60_000,
+                zdr_contractual_attestation_ref="ref://zdr", feature_eligibility=frozenset({"chat_completions", "streaming"}),
+            )
+        ])
+        ep = EgressPolicy([EgressRule(allowed_cidrs=("198.51.100.0/24",), allowed_hosts=("allowed.internal",), allowed_ports=(443,))])
+        d_nores = GatewayV2Dispatcher(
+            retention_policy=rp, egress_policy=ep, route_selector=lambda p, b: "r-s3",
+            route_account_resolver=lambda r: "acct-1", route_url_resolver=None,
+            stream_transport=lambda *a: iter([]), transport_enforces_egress=True,
+            require_auth=False, allow_unmasked=True, allow_unbudgeted=True, clock_ms=lambda: now_ms,
+        )
+        self.assertEqual(
+            d_nores.dispatch("POST", "/v1/chat/completions", {"model": "gpt-test", "stream": True, "messages": [{"role": "user", "content": "hi"}]}, {}).body["error"]["code"],
+            "EGRESS_DESTINATION_DENIED",
+        )
+        d_badhk = GatewayV2Dispatcher(
+            retention_policy=rp, egress_policy=ep, route_selector=lambda p, b: "r-s3",
+            route_account_resolver=lambda r: "acct-1", route_url_resolver=lambda r: "https://allowed.internal/v1/chat/completions",
+            stream_transport=lambda *a: iter([]), stream_accounting_hooks={"reserve": lambda *a: "t"},
+            transport_enforces_egress=True, require_auth=False, allow_unmasked=True, clock_ms=lambda: now_ms,
+        )
+        self.assertEqual(
+            d_badhk.dispatch("POST", "/v1/chat/completions", {"model": "gpt-test", "stream": True, "messages": [{"role": "user", "content": "hi"}]}, {}).body["error"]["code"],
+            "BUDGET_HOOKS_INCOMPLETE",
+        )
+        def _boom_settle(*a):
+            raise RuntimeError("pg down")
+        d_setfail = GatewayV2Dispatcher(
+            retention_policy=rp, egress_policy=ep, route_selector=lambda p, b: "r-s3",
+            route_account_resolver=lambda r: "acct-1", route_url_resolver=lambda r: "https://allowed.internal/v1/chat/completions",
+            stream_transport=lambda *a: iter([{"id": "c1", "choices": [{"index": 0, "delta": {"content": "ok"}}]}]),
+            stream_accounting_hooks={
+                "reserve": lambda *a: "t", "dispatch": lambda *a: None, "release": lambda *a: None,
+                "settle": _boom_settle, "mark_unknown_outcome": lambda *a: None,
+            },
+            transport_enforces_egress=True, require_auth=False, allow_unmasked=True, clock_ms=lambda: now_ms,
+        )
+        sf_res = d_setfail.dispatch("POST", "/v1/chat/completions", {"model": "gpt-test", "stream": True, "messages": [{"role": "user", "content": "hi"}]}, {})
+        self.assertEqual(sf_res.status, 502)
+        self.assertEqual(sf_res.body["error"]["code"], "STREAM_SETTLE_FAILED")
 
 
 if __name__ == "__main__":
