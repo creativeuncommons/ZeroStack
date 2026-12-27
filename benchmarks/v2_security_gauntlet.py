@@ -39,7 +39,9 @@ if str(SUITE_ROOT) not in sys.path:
 
 from ecosystem_loader import zeroleak
 from zerostack import (
+    ASTCodeGraph,
     AgentContainerProfile,
+    AuditOutboxV2,
     BudgetError,
     BudgetLedgerV2,
     BurnInStepClass,
@@ -47,16 +49,23 @@ from zerostack import (
     DryRunBurnInTracker,
     EgressPolicy,
     EgressRule,
+    GraphIdentity,
+    GroupMembershipState,
     HITLApprovalStore,
     KillswitchClient,
     KillswitchController,
+    OTLPDisposition,
     PEP249ReadOnlyAdapter,
     PostgresBudgetBackend,
     SignedWebhookWorker,
     SQLValidationError,
+    SymbolACL,
     ThreeRepMasker,
     VolatileVaultPolicy,
+    classify_otlp_response,
     compute_action_sha256,
+    run_golden_eval_suite,
+    save_golden_suite,
     sign_approval_envelope,
     sign_webhook_payload,
     validate_readonly_sql,
@@ -545,6 +554,74 @@ def run_v7_latency_benchmarks(iterations: int = 200) -> Dict[str, Any]:
         shutil.rmtree(td, ignore_errors=True)
 
 
+def run_v8_g4_outbox_otlp_ast() -> Dict[str, Any]:
+    td = tempfile.mkdtemp(prefix="zs_v8_g4_")
+    try:
+        real_td = os.path.realpath(td)
+        # 1. Audit outbox same-DB rollback atomicity + erasure tombstone + independent verify_chain
+        db = os.path.join(real_td, "g4.db")
+        ledger = BudgetLedgerV2(db, single_coordinator=True)
+        outbox = AuditOutboxV2(budget_ledger=ledger, allow_plaintext_local=True)
+        try:
+            with ledger.atomic_tx() as tx:
+                outbox.append_in_tx(tx, event_type="RB", tenant_id="acme", actor_principal="agent:acme:b", payload={"x": 1})
+                raise RuntimeError("rb")
+        except RuntimeError:
+            pass
+        rb_ok = outbox.verify_chain().total_events == 0
+        e1 = outbox.append(event_type="EVT", tenant_id="acme", actor_principal="human:acme:u", payload={"pii": "redacted-test"})
+        outbox.erase_payload(e1.event_id, "acme", reason="dsar", actor_principal="human:acme:dpo")
+        ver = outbox.verify_chain()
+        erasure_ok = ver.chain_integrity_ok and ver.erased_tombstone_count == 1 and ver.missing_unexplained_count == 0
+        outbox.close()
+        ledger.close()
+
+        # 2. OTLP partialSuccess classification (no blind retry on rejected records)
+        otlp_ok = (
+            classify_otlp_response(200, rejected_count=2, sent_count=5) == OTLPDisposition.PARTIAL_REJECTED
+            and classify_otlp_response(400, rejected_count=0, sent_count=5) == OTLPDisposition.PERMANENTLY_REJECTED
+            and classify_otlp_response(429, rejected_count=0, sent_count=5, attempt=5, max_attempts=5) == OTLPDisposition.DEAD_LETTERED
+        )
+
+        # 3. Golden eval tamper detection (exit 2)
+        suite_p = Path(real_td) / "gs.json"
+        save_golden_suite(suite_p, "v8-gauntlet", [
+            {"id": "c1", "evaluator": "exact_match", "critical": True, "input": {"value": 1}, "expected": {"value": 1}}
+        ])
+        eval_ok = run_golden_eval_suite(suite_p, strict=True).exit_code == 0
+        raw = json.loads(suite_p.read_text(encoding="utf-8"))
+        raw["cases"][0]["expected"]["value"] = 2
+        suite_p.write_text(json.dumps(raw), encoding="utf-8")
+        tamper_ok = run_golden_eval_suite(suite_p, strict=True).exit_code == 2
+
+        # 4. Experimental ASTCodeGraph ACL-first zero-leakage
+        g_dir = Path(real_td) / "src"
+        g_dir.mkdir()
+        (g_dir / "pub.py").write_text("def pub_fn():\n    return priv_fn()\n", encoding="utf-8")
+        (g_dir / "priv.py").write_text("def priv_fn():\n    return 9\n", encoding="utf-8")
+        g = ASTCodeGraph(g_dir, default_acl=SymbolACL(tenant_id="acme", required_scopes=frozenset({"read"})))
+        g.index_directory(path_acls={
+            "priv.py": SymbolACL(tenant_id="acme", required_scopes=frozenset({"admin"}), required_groups=frozenset({"sec"})),
+        })
+        res = g.query_slice(
+            GraphIdentity(tenant_id="acme", principal_id="u1", scopes=frozenset({"read"}), group_membership_state=GroupMembershipState.UNKNOWN),
+            "pub priv", max_hops=3,
+        )
+        names = {n.name for n in res.nodes}
+        ast_ok = ("pub_fn" in names and "priv_fn" not in names and res.experimental)
+
+        return {
+            "outbox_rollback_ok": rb_ok,
+            "outbox_erasure_ok": erasure_ok,
+            "otlp_partial_success_ok": otlp_ok,
+            "golden_eval_integrity_ok": (eval_ok and tamper_ok),
+            "ast_acl_first_ok": ast_ok,
+            "passed": all((rb_ok, erasure_ok, otlp_ok, eval_ok, tamper_ok, ast_ok)),
+        }
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+
 def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[str, Any]:
     t0 = time.perf_counter()
     v1 = run_v1_sql_attack_battery(postgres_dsn)
@@ -554,7 +631,8 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
     v5 = run_v5_g2_redteam()
     v6 = run_v6_sandbox_and_webhook_attacks()
     v7 = run_v7_latency_benchmarks()
-    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7))
+    v8 = run_v8_g4_outbox_otlp_ast()
+    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8))
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "postgres_enabled": bool(postgres_dsn),
@@ -567,6 +645,7 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
             "v5_g2_redteam": v5,
             "v6_sandbox_webhook": v6,
             "v7_latency": v7,
+            "v8_g4_outbox_otlp_ast": v8,
         },
         "passed": overall,
     }

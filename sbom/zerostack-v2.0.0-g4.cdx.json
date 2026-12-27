@@ -1,0 +1,1248 @@
+{
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "bom-ref": "pkg:cargo/aho-corasick@1.1.5",
+      "licenses": [
+        {
+          "expression": "Unlicense OR MIT"
+        }
+      ],
+      "name": "aho-corasick",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/aho-corasick@1.1.5",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.5"
+    },
+    {
+      "bom-ref": "pkg:cargo/block-buffer@0.10.4",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "block-buffer",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/block-buffer@0.10.4",
+      "scope": "required",
+      "type": "library",
+      "version": "0.10.4"
+    },
+    {
+      "bom-ref": "pkg:cargo/bytes@1.12.2",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "name": "bytes",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/bytes@1.12.2",
+      "scope": "required",
+      "type": "library",
+      "version": "1.12.2"
+    },
+    {
+      "bom-ref": "pkg:cargo/cfg-if@1.0.5",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "cfg-if",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/cfg-if@1.0.5",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.5"
+    },
+    {
+      "bom-ref": "pkg:cargo/cpufeatures@0.2.17",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "cpufeatures",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/cpufeatures@0.2.17",
+      "scope": "required",
+      "type": "library",
+      "version": "0.2.17"
+    },
+    {
+      "bom-ref": "pkg:cargo/crypto-common@0.1.7",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "crypto-common",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/crypto-common@0.1.7",
+      "scope": "required",
+      "type": "library",
+      "version": "0.1.7"
+    },
+    {
+      "bom-ref": "pkg:cargo/digest@0.10.7",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "digest",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/digest@0.10.7",
+      "scope": "required",
+      "type": "library",
+      "version": "0.10.7"
+    },
+    {
+      "bom-ref": "pkg:cargo/generic-array@0.14.7",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "name": "generic-array",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/generic-array@0.14.7",
+      "scope": "required",
+      "type": "library",
+      "version": "0.14.7"
+    },
+    {
+      "bom-ref": "pkg:cargo/getrandom@0.2.17",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "getrandom",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/getrandom@0.2.17",
+      "scope": "required",
+      "type": "library",
+      "version": "0.2.17"
+    },
+    {
+      "bom-ref": "pkg:cargo/itoa@1.0.19",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "itoa",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/itoa@1.0.19",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.19"
+    },
+    {
+      "bom-ref": "pkg:cargo/libc@0.2.191",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "libc",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/libc@0.2.191",
+      "scope": "required",
+      "type": "library",
+      "version": "0.2.191"
+    },
+    {
+      "bom-ref": "pkg:cargo/memchr@2.8.3",
+      "licenses": [
+        {
+          "expression": "Unlicense OR MIT"
+        }
+      ],
+      "name": "memchr",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/memchr@2.8.3",
+      "scope": "required",
+      "type": "library",
+      "version": "2.8.3"
+    },
+    {
+      "bom-ref": "pkg:cargo/pin-project-lite@0.2.18",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 OR MIT"
+        }
+      ],
+      "name": "pin-project-lite",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/pin-project-lite@0.2.18",
+      "scope": "required",
+      "type": "library",
+      "version": "0.2.18"
+    },
+    {
+      "bom-ref": "pkg:cargo/ppv-lite86@0.2.21",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "ppv-lite86",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/ppv-lite86@0.2.21",
+      "scope": "required",
+      "type": "library",
+      "version": "0.2.21"
+    },
+    {
+      "bom-ref": "pkg:cargo/proc-macro2@1.0.107",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "proc-macro2",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "build"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/proc-macro2@1.0.107",
+      "scope": "excluded",
+      "type": "library",
+      "version": "1.0.107"
+    },
+    {
+      "bom-ref": "pkg:cargo/quote@1.0.47",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "quote",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "build"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/quote@1.0.47",
+      "scope": "excluded",
+      "type": "library",
+      "version": "1.0.47"
+    },
+    {
+      "bom-ref": "pkg:cargo/rand@0.8.8",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "rand",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/rand@0.8.8",
+      "scope": "required",
+      "type": "library",
+      "version": "0.8.8"
+    },
+    {
+      "bom-ref": "pkg:cargo/rand_chacha@0.3.1",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "rand_chacha",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/rand_chacha@0.3.1",
+      "scope": "required",
+      "type": "library",
+      "version": "0.3.1"
+    },
+    {
+      "bom-ref": "pkg:cargo/rand_core@0.6.4",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "rand_core",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/rand_core@0.6.4",
+      "scope": "required",
+      "type": "library",
+      "version": "0.6.4"
+    },
+    {
+      "bom-ref": "pkg:cargo/regex-automata@0.4.19",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "regex-automata",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/regex-automata@0.4.19",
+      "scope": "required",
+      "type": "library",
+      "version": "0.4.19"
+    },
+    {
+      "bom-ref": "pkg:cargo/regex-syntax@0.8.12",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "regex-syntax",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/regex-syntax@0.8.12",
+      "scope": "required",
+      "type": "library",
+      "version": "0.8.12"
+    },
+    {
+      "bom-ref": "pkg:cargo/regex@1.13.2",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "regex",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/regex@1.13.2",
+      "scope": "required",
+      "type": "library",
+      "version": "1.13.2"
+    },
+    {
+      "bom-ref": "pkg:cargo/serde@1.0.229",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "serde",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/serde@1.0.229",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.229"
+    },
+    {
+      "bom-ref": "pkg:cargo/serde_core@1.0.229",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "serde_core",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/serde_core@1.0.229",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.229"
+    },
+    {
+      "bom-ref": "pkg:cargo/serde_derive@1.0.229",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "serde_derive",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "build"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/serde_derive@1.0.229",
+      "scope": "excluded",
+      "type": "library",
+      "version": "1.0.229"
+    },
+    {
+      "bom-ref": "pkg:cargo/serde_json@1.0.154",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "serde_json",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/serde_json@1.0.154",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.154"
+    },
+    {
+      "bom-ref": "pkg:cargo/sha2@0.10.9",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "sha2",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/sha2@0.10.9",
+      "scope": "required",
+      "type": "library",
+      "version": "0.10.9"
+    },
+    {
+      "bom-ref": "pkg:cargo/syn@3.0.10",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "syn",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "build"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/syn@3.0.10",
+      "scope": "excluded",
+      "type": "library",
+      "version": "3.0.10"
+    },
+    {
+      "bom-ref": "pkg:cargo/tokio-macros@2.7.2",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "name": "tokio-macros",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "build"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/tokio-macros@2.7.2",
+      "scope": "excluded",
+      "type": "library",
+      "version": "2.7.2"
+    },
+    {
+      "bom-ref": "pkg:cargo/tokio@1.54.1",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "name": "tokio",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/tokio@1.54.1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.54.1"
+    },
+    {
+      "bom-ref": "pkg:cargo/typenum@1.20.1",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "typenum",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/typenum@1.20.1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.20.1"
+    },
+    {
+      "bom-ref": "pkg:cargo/unicode-ident@1.0.27",
+      "licenses": [
+        {
+          "expression": "(MIT OR Apache-2.0) AND Unicode-3.0"
+        }
+      ],
+      "name": "unicode-ident",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "build"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/unicode-ident@1.0.27",
+      "scope": "excluded",
+      "type": "library",
+      "version": "1.0.27"
+    },
+    {
+      "bom-ref": "pkg:cargo/version_check@0.9.5",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "version_check",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "build"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/version_check@0.9.5",
+      "scope": "excluded",
+      "type": "library",
+      "version": "0.9.5"
+    },
+    {
+      "bom-ref": "pkg:cargo/zerocopy@0.8.66",
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause OR Apache-2.0 OR MIT"
+        }
+      ],
+      "name": "zerocopy",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/zerocopy@0.8.66",
+      "scope": "required",
+      "type": "library",
+      "version": "0.8.66"
+    },
+    {
+      "bom-ref": "pkg:cargo/zeroguard-rs@0.1.0",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "zeroguard-rs",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "root-crate"
+        }
+      ],
+      "purl": "pkg:cargo/zeroguard-rs@0.1.0",
+      "scope": "required",
+      "type": "application",
+      "version": "0.1.0"
+    },
+    {
+      "bom-ref": "pkg:cargo/zeroleak-rs@0.1.0",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "zeroleak-rs",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "root-crate"
+        }
+      ],
+      "purl": "pkg:cargo/zeroleak-rs@0.1.0",
+      "scope": "required",
+      "type": "application",
+      "version": "0.1.0"
+    },
+    {
+      "bom-ref": "pkg:cargo/zeromcp-rs@1.0.0-rc1",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "zeromcp-rs",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "root-crate"
+        }
+      ],
+      "purl": "pkg:cargo/zeromcp-rs@1.0.0-rc1",
+      "scope": "required",
+      "type": "application",
+      "version": "1.0.0-rc1"
+    },
+    {
+      "bom-ref": "pkg:cargo/zmij@1.0.23",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "name": "zmij",
+      "properties": [
+        {
+          "name": "zerostack:target",
+          "value": "aarch64-apple-darwin"
+        },
+        {
+          "name": "zerostack:dep_class",
+          "value": "runtime"
+        },
+        {
+          "name": "zerostack:source",
+          "value": "registry+crates.io"
+        }
+      ],
+      "purl": "pkg:cargo/zmij@1.0.23",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.23"
+    },
+    {
+      "bom-ref": "pkg:generic/zerostack-agenttrace-py@1.0.0-rc1",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "agenttrace-py",
+      "properties": [
+        {
+          "name": "zerostack:runtime",
+          "value": "python-stdlib-only"
+        },
+        {
+          "name": "zerostack:third_party_deps",
+          "value": "0"
+        }
+      ],
+      "purl": "pkg:generic/zerostack-agenttrace-py@1.0.0-rc1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.0-rc1"
+    },
+    {
+      "bom-ref": "pkg:generic/zerostack-hypergate-py@0.1.0",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "hypergate-py",
+      "properties": [
+        {
+          "name": "zerostack:runtime",
+          "value": "python-stdlib-only"
+        },
+        {
+          "name": "zerostack:third_party_deps",
+          "value": "0"
+        }
+      ],
+      "purl": "pkg:generic/zerostack-hypergate-py@0.1.0",
+      "scope": "required",
+      "type": "library",
+      "version": "0.1.0"
+    },
+    {
+      "bom-ref": "pkg:generic/zerostack-zeroguard-py@0.1.0",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "zeroguard-py",
+      "properties": [
+        {
+          "name": "zerostack:runtime",
+          "value": "python-stdlib-only"
+        },
+        {
+          "name": "zerostack:third_party_deps",
+          "value": "0"
+        }
+      ],
+      "purl": "pkg:generic/zerostack-zeroguard-py@0.1.0",
+      "scope": "required",
+      "type": "library",
+      "version": "0.1.0"
+    },
+    {
+      "bom-ref": "pkg:generic/zerostack-zeroleak-py@1.0.0-rc1",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "zeroleak-py",
+      "properties": [
+        {
+          "name": "zerostack:runtime",
+          "value": "python-stdlib-only"
+        },
+        {
+          "name": "zerostack:third_party_deps",
+          "value": "0"
+        }
+      ],
+      "purl": "pkg:generic/zerostack-zeroleak-py@1.0.0-rc1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.0-rc1"
+    },
+    {
+      "bom-ref": "pkg:generic/zerostack-zeroloop-py@1.0.0-rc1",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "zeroloop-py",
+      "properties": [
+        {
+          "name": "zerostack:runtime",
+          "value": "python-stdlib-only"
+        },
+        {
+          "name": "zerostack:third_party_deps",
+          "value": "0"
+        }
+      ],
+      "purl": "pkg:generic/zerostack-zeroloop-py@1.0.0-rc1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.0-rc1"
+    },
+    {
+      "bom-ref": "pkg:generic/zerostack-zeromcp-py@1.0.0-rc1",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "zeromcp-py",
+      "properties": [
+        {
+          "name": "zerostack:runtime",
+          "value": "python-stdlib-only"
+        },
+        {
+          "name": "zerostack:third_party_deps",
+          "value": "0"
+        }
+      ],
+      "purl": "pkg:generic/zerostack-zeromcp-py@1.0.0-rc1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.0-rc1"
+    }
+  ],
+  "dependencies": [
+    {
+      "dependsOn": [
+        "pkg:cargo/regex@1.13.2",
+        "pkg:cargo/serde@1.0.229",
+        "pkg:cargo/serde_json@1.0.154",
+        "pkg:cargo/sha2@0.10.9"
+      ],
+      "ref": "pkg:cargo/zeroguard-rs@0.1.0"
+    },
+    {
+      "dependsOn": [
+        "pkg:cargo/rand@0.8.8",
+        "pkg:cargo/regex@1.13.2",
+        "pkg:cargo/serde@1.0.229",
+        "pkg:cargo/serde_json@1.0.154",
+        "pkg:cargo/sha2@0.10.9"
+      ],
+      "ref": "pkg:cargo/zeroleak-rs@0.1.0"
+    },
+    {
+      "dependsOn": [
+        "pkg:cargo/serde@1.0.229",
+        "pkg:cargo/serde_json@1.0.154",
+        "pkg:cargo/tokio@1.54.1"
+      ],
+      "ref": "pkg:cargo/zeromcp-rs@1.0.0-rc1"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:generic/zerostack-agenttrace-py@1.0.0-rc1"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:generic/zerostack-hypergate-py@0.1.0"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:generic/zerostack-zeroguard-py@0.1.0"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:generic/zerostack-zeroleak-py@1.0.0-rc1"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:generic/zerostack-zeroloop-py@1.0.0-rc1"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:generic/zerostack-zeromcp-py@1.0.0-rc1"
+    }
+  ],
+  "metadata": {
+    "component": {
+      "bom-ref": "pkg:generic/zerostack@2.0.0-g4",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "name": "zerostack",
+      "type": "platform",
+      "version": "2.0.0-g4"
+    },
+    "properties": [
+      {
+        "name": "zerostack:cargo_offline_locked",
+        "value": "true"
+      },
+      {
+        "name": "zerostack:rust_target",
+        "value": "aarch64-apple-darwin"
+      },
+      {
+        "name": "zerostack:python_third_party_deps",
+        "value": "0"
+      }
+    ],
+    "timestamp": "2026-12-27T08:24:32Z",
+    "tools": [
+      {
+        "name": "zerostack-generate-sbom",
+        "vendor": "CreativeUnCommons",
+        "version": "2.0.0-g4"
+      }
+    ]
+  },
+  "serialNumber": "urn:uuid:758ad095-1c09-4531-bb85-bc5261a17519",
+  "specVersion": "1.5",
+  "version": 1
+}

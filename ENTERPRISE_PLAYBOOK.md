@@ -5,7 +5,7 @@
 
 ## 1. Executive Summary: The Broken Agent Stack vs. ZeroStack
 
-> **v2.0 Gate G1–G3.1 Status (`v2.0.0-g3.1`):** Verified across local Apple Silicon (`107/107` tests, `0.800 ms p50` / `1.253 ms p95` composite 6-engine turn, `0` third-party Python runtime dependencies) and **live Google Colab `NVIDIA T4` (`Linux x86_64`, `Python 3.13.18`, `qwen2.5:3b`, real PostgreSQL)** — **7/7 gauntlet axes PASS**, including `93/93` SQLi/dialect payloads blocked, live PostgreSQL read-only & PII masking check, and exact `5` wins / `11` denies on 16-process `BudgetLedgerV2` races across BOTH SQLite WAL and real PostgreSQL `SELECT ... FOR UPDATE`.
+> **v2.0 Gate G1–G4 Status (`v2.0.0-g4`):** Verified across local Apple Silicon (`117/117` tests, `0.819 ms p50` / `1.148 ms p95` composite 6-engine turn, `0` third-party Python runtime dependencies, offline CycloneDX 1.5 & SPDX 2.3 SBOMs) and **live Google Colab `NVIDIA T4` (`Linux x86_64`, `Python 3.13.18`, `qwen2.5:3b`, real PostgreSQL)** — **`exit_code=0`, 7/7 gauntlet axes + 6/6 standalone Linux x86_64 suites PASS (`0` fails)**, including `93/93` SQLi/dialect payloads blocked, live PostgreSQL read-only & PII masking, exact `5/11` 16-process `BudgetLedgerV2` races (SQLite WAL + real PostgreSQL), and `v8_g4_outbox_otlp_ast` (`AuditOutboxV2` rollback + erasure, `OTLPHTTPExporterV2` `partialSuccess`, golden eval integrity, ACL-first `ASTCodeGraph`).
 
 Most enterprise AI architectures today rely on a fragile **"dependency house of cards."** A typical production agent attempting PII protection, tool routing, durable state management, and telemetry pulls in:
 - **Microsoft Presidio**: Requires PyTorch/SpaCy, 1.5 GB model weights, downloads via Hugging Face, adding **150–350 ms** latency per request.
