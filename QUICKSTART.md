@@ -1,8 +1,60 @@
 # ZeroStack: 5-Minute Quickstart & Integration Manual (Solo & Enterprise)
 
-Welcome to **ZeroStack**. Choose your track below:
+Welcome to **ZeroStack `v2.0.0` GA**. Start effortlessly with the 60-second CLI initiation below, or jump straight to your track:
+- **60-Second `v2.0.0` Initiation:** Run `doctor --json` → `init --level <0|1|2|3>` → `arb-report` (`migrate` & `eval` when ready).
+- **Pick Just 1 or 2 Packages:** Every pillar (`ZeroMCP`, `HyperGate`, `ZeroLeak`, `ZeroLoop`, `AgentTrace`, `ZeroGuard`) works completely standalone — no full suite required.
 - **Track 1 (Non-Enterprise / Solo Developers):** Protect local coding agents (`Antigravity`, `Claude Code`, `Codex CLI`) and scripts using `ZeroGuard` + `ZeroLeak` with zero dependencies.
 - **Track 2 (Enterprise Platform Teams):** Run the full **6-engine turnkey stack** (`ZeroLeak` + `ZeroGuard` + `HyperGate` + `ZeroMCP` + `ZeroLoop` + `AgentTrace`) in < 1.5 ms p95 per turn.
+
+---
+
+## ⚡ 60-Second `v2.0.0` Initiation (Graduated Maturity Ladder)
+
+Go from a fresh clone to a verified, secret-free, policy-pinned enterprise config in three commands:
+
+```bash
+# 1. Verify host readiness, AST-checked zero 3rd-party Python deps & SQLite WAL-reset status
+python3 -m zerostack.cli doctor --json
+
+# 2. Scaffold secret-free 0o600 configs for your target maturity level (0..3)
+python3 -m zerostack.cli init --level 0 --dir ./zerostack-config --json
+
+# 3. Generate a 7-state Architecture Review Board (ARB) evidence report
+python3 -m zerostack.cli arb-report --profile "Solo/Local" --config-dir ./zerostack-config --format markdown
+```
+
+| Level | Command | What It Scaffolds (All `${ENV_VAR}` Placeholders, `0o600` Perms, RFC 8785 Manifest) |
+| :---: | :--- | :--- |
+| **`0`** | `zerostack init --level 0 --dir ./cfg` | Neutral private gateway (`policy.json`, `models.json` w/ `store=false`, `retention_policy.json`). |
+| **`1`** | `zerostack init --level 1 --dir ./cfg` | Adds `egress_policy.json` (default-deny), RFC 8785-pinned `registry.lock.json` (`SENSITIVE_READ`), and `identity_profile.json` (`absent_groups_means_empty: false`, tenant binding). |
+| **`2`** | `zerostack init --level 2 --dir ./cfg` | Adds `hitl_policy.json` (`dry_run: true`, 14-day burn-in, SoD enforced) and `budget_policy.json` (canonical decimal micro-dollar ceilings). |
+| **`3`** | `zerostack init --level 3 --dir ./cfg` | Adds loopback `otel-collector-zerostack-v2.yaml`, `sandbox_profile.json` (`--network=none`, `--read-only`), and `webhook_policy.json`. |
+
+### Day-2 Operations (`migrate` & `eval`)
+
+```bash
+# Inspect, additively upgrade (verified journal_mode=DELETE 0o600 backup), or safely roll back SQLite v1.1 -> v2.0
+python3 -m zerostack.cli migrate inspect --db ./state/zerostack.db --json
+python3 -m zerostack.cli migrate upgrade --db ./state/zerostack.db --single-coordinator --json
+python3 -m zerostack.cli migrate rollback --db ./state/zerostack.db --single-coordinator --json
+
+# Capture a sanitized golden eval case and run the strict RFC 8785 CI gate (exit 0/1/2)
+python3 -m zerostack.cli eval capture --suite ./evals/golden.json --case-id sql-ro-1 --evaluator sql_readonly --input-json '{"sql":"SELECT id FROM orders LIMIT 5"}' --expected-json '{"allowed":true}'
+python3 -m zerostack.cli eval run --suite ./evals/golden.json --junit-xml ./evals/junit.xml
+```
+
+### Pick Just 1 or 2 Packages (No Full Suite Required)
+
+Only need PII masking or coding-agent guardrails? Clone just the standalone repo(s) you want:
+
+| Need | Package(s) | Standalone Setup (Pure Stdlib, `0` 3rd-Party Deps) |
+| :--- | :--- | :--- |
+| **Coding-agent guardrails & shell firewall** | `ZeroGuard` | `git clone https://github.com/creativeuncommons/ZeroGuard.git` → `python3 zeroguard-py/cli.py lint AGENTS.md` |
+| **Reversible PII/secret masking** | `ZeroLeak` | `git clone https://github.com/creativeuncommons/ZeroLeak.git` → `PYTHONPATH=zeroleak-py` |
+| **PII masking + egress blocking** | `ZeroLeak` + `ZeroGuard` | Pair `ThreeRepMasker` with `ZeroGuardEngine(block_surrogate_egress=True)` |
+| **Read-only MCP + SQL + tool pruning** | `ZeroMCP` + `HyperGate` | Pair `ToolRegistry`/`EnterpriseSQLConnector` with `ToolPruner` (`94.7%` token savings) |
+| **Crash-proof loops + OTel tracing** | `ZeroLoop` + `AgentTrace` | Pair `DurableLoop`/`AuditOutboxV2` with `OTLPHTTPExporterV2` |
+| **Full enterprise control plane** | `ZeroStack` | `git clone --recurse-submodules https://github.com/creativeuncommons/ZeroStack.git` → `zerostack init` |
 
 ---
 
@@ -116,7 +168,7 @@ def execute_bank_transfer(client_email: str, amount: float) -> str:
 
 ---
 
-## ⏱️ Track 3: v2.0 Gate G3 Enterprise Controls (Multi-DB SQL, BudgetLedgerV2, Killswitch & HITL)
+## ⏱️ Track 3: `v2.0.0` GA Enterprise Controls (Multi-DB SQL, BudgetLedgerV2, Killswitch, AuditOutboxV2 & HITL)
 
 ```python
 from zerostack import (
@@ -130,7 +182,7 @@ from zerostack import (
 ledger = BudgetLedgerV2("./state/budget.db", single_coordinator=True)
 ledger.configure_scope("team", "analytics", 5_000_000)  # $5.00
 res = ledger.reserve({"team": "analytics"}, 25_000)     # $0.025
-ledger.mark_dispatched(res.reservation_id)
+ledger.mark_dispatched(res.reservation_id, audit_intent={"op": "analytics_turn"})
 ledger.settle(res.reservation_id, 18_400)
 
 # 2. Multi-dialect read-only SQL (Snowflake, BigQuery, Databricks, Postgres, Redshift, MySQL, MSSQL, Oracle, DuckDB, SQLite)
@@ -141,9 +193,10 @@ rows = sql.query("SELECT id, region FROM orders LIMIT 25")
 docker_args = AgentContainerProfile(image="zerostack/worker:2.0", runtime="runsc").build_docker_args()
 ```
 
-Run the enhanced 7-battery security & multi-DB vulnerability gauntlet locally (0 CU):
+Run the 9-battery security & multi-DB vulnerability gauntlet and 3-tier SLA benchmarks locally (`0 CU`):
 ```bash
-python3 benchmarks/v2_security_gauntlet.py
+python3 benchmarks/v2_security_gauntlet.py --race-procs 16
+python3 benchmarks/v2_sla_benchmarks.py
 ```
 
 ---
@@ -262,9 +315,13 @@ python3 -m zerostack.cli guard check --policy-diff base_policy.json .zeroguard/p
 
 ---
 
-## 📜 Conformance & Auditing Checklist
+## 📜 Conformance & Auditing Checklist (`v2.0.0` GA)
 
-- [ ] Run `python3 -m zerostack.cli doctor` (`11/11 CHECKS PASSED`).
-- [ ] Run `./scripts/zerostack-check --audit` (`0` 3rd-party deps, Phases 1–8 green, 6-engine `p95 < 5.0 ms`).
+- [ ] Run `python3 -m zerostack.cli doctor --json` (`11/11` checks passed, AST-verified stdlib).
+- [ ] Run `python3 -m zerostack.cli init --level <0|1|2|3> --dir ./zerostack-config --json` (secret-free `0o600` scaffold + RFC 8785 manifest).
+- [ ] Run `python3 -m zerostack.cli arb-report --profile "<profile>" --config-dir ./zerostack-config --format markdown` (7-state evidence review).
+- [ ] Run `python3 -m zerostack.cli migrate inspect --db ./state/zerostack.db --json` (and `upgrade` / verified `rollback`).
+- [ ] Run `python3 -m zerostack.cli eval run --suite ./evals/golden.json` (RFC 8785 fixture integrity CI gate).
+- [ ] Run `./scripts/zerostack-check --audit` (`0` 3rd-party Python deps, Phases 1–8 green, 6-engine `p95 < 5.0 ms`) and `python3 scripts/generate_sbom.py --version 2.0.0` (offline CycloneDX 1.5 & SPDX 2.3 SBOMs).
 - [ ] Run `python3 -m zerostack.cli guard lint .zeroguard/policy.json AGENTS.md --strict`.
 - [ ] Verify SQLite WAL state directory permissions (`chmod 700 ./state`).

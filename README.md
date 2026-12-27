@@ -21,7 +21,22 @@
 
 ---
 
-## 🚀 Turnkey Quickstarts (Enterprise & Solo Developers)
+## 🚀 Turnkey Quickstarts (Full Suite or Pick 1–2 Packages)
+
+### 3-Command `v2.0.0` Initiation
+
+```bash
+# 1. Verify host readiness, AST-checked zero 3rd-party Python deps & SQLite WAL-reset status
+python3 -m zerostack.cli doctor --json
+
+# 2. Scaffold secret-free 0o600 enterprise configs (maturity level 0, 1, 2, or 3)
+python3 -m zerostack.cli init --level 0 --dir ./zerostack-config --json
+
+# 3. Generate a 7-state Architecture Review Board (ARB) evidence report
+python3 -m zerostack.cli arb-report --profile "Solo/Local" --config-dir ./zerostack-config --format markdown
+```
+
+Use `zerostack migrate inspect|upgrade|rollback` for verified SQLite v1.1→v2.0 schema transitions and `zerostack eval capture|run` for RFC 8785-sealed golden eval CI gates.
 
 ### Path A: Enterprise Python SDK (`0` External Dependencies)
 
@@ -64,6 +79,21 @@ python3 -m zerostack.cli guard try --policy .zeroguard/policy.json "sh -c 'npm i
 # 3. Build the 2.8 MB Rust CLI binary for ~4 ms native editor hooks
 cd ../ZeroGuard/zeroguard-rs && cargo build --release --offline
 ```
+
+### Path C: Use Only 1 or 2 Packages Standalone (Zero Suite Lock-In)
+
+Every pillar repo runs independently with `0` third-party Python dependencies — clone only what you need:
+
+| Goal | Standalone Repo(s) | Entry Point |
+| :--- | :--- | :--- |
+| **Coding-agent rules & shell firewall** | [ZeroGuard](https://github.com/creativeuncommons/ZeroGuard) | `zeroguard-py/cli.py lint AGENTS.md` / `killswitch_v2.py` |
+| **Reversible PII masking (`NFKC` + `Cf`)** | [ZeroLeak](https://github.com/creativeuncommons/ZeroLeak) | `zeroleak-py/zeroleak_v2.py` (`ThreeRepMasker`) |
+| **Read-only MCP + SQL connectors** | [ZeroMCP](https://github.com/creativeuncommons/ZeroMCP) | `zeromcp-py/zeromcp_registry.py`, `enterprise_sql_connector.py` |
+| **BM25 tool pruning + budgets/gateway** | [HyperGate](https://github.com/creativeuncommons/HyperGate) | `hypergate-py/budget_v2.py`, `gateway_v2.py`, `ast_code_graph.py` |
+| **Durable loops + audit outbox** | [ZeroLoop](https://github.com/creativeuncommons/ZeroLoop) | `zeroloop-py/zeroloop.py`, `audit_outbox_v2.py` |
+| **W3C tracing + OTLP/HTTP export** | [AgentTrace](https://github.com/creativeuncommons/AgentTrace) | `agenttrace-py/agenttrace.py`, `otlp_exporter_v2.py` |
+
+Common 2-package pairings: **`ZeroLeak` + `ZeroGuard`** (masked prompts + surrogate egress block), **`ZeroMCP` + `HyperGate`** (read-only tools + BM25 pruning), **`ZeroLoop` + `AgentTrace`** (durable audit outbox + OTLP export).
 
 ---
 

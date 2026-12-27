@@ -85,12 +85,19 @@ git clone https://github.com/creativeuncommons/ZeroStack.git
 cd ZeroStack
 ```
 
-### Pre-Flight Verification (`zerostack doctor`)
+### Pre-Flight Verification & 3-Command `v2.0.0` Initiation
 
-Run the automated 11-point enterprise pre-flight inspection to verify environment compatibility in under 100 ms:
+Run the automated 11-point pre-flight check (with AST-verified stdlib dependencies, SQLite WAL-reset branch disclosure, measured timings, and observed socket isolation), then scaffold your target maturity level:
 
 ```bash
-python3 -m zerostack.cli doctor
+# 1. Host & dependency audit (machine-readable JSON)
+python3 -m zerostack.cli doctor --json
+
+# 2. Scaffold secret-free 0o600 configs (maturity level 0 -> 1 -> 2 -> 3)
+python3 -m zerostack.cli init --level 0 --dir ./zerostack-config --json
+
+# 3. Generate 7-state Architecture Review Board (ARB) evidence report
+python3 -m zerostack.cli arb-report --profile "Solo/Local" --config-dir ./zerostack-config --format markdown
 ```
 
 ```text
@@ -98,19 +105,39 @@ python3 -m zerostack.cli doctor
 🏥 ZEROSTACK ENTERPRISE PRE-FLIGHT ENVIRONMENT DOCTOR
 ===========================================================================
   🟢 PASS   | Python Runtime (>= 3.10)               | Detected Python 3.12.2
-  🟢 PASS   | Zero 3rd-Party Dependencies            | 100% Pure Python Standard Library verified
-  🟢 PASS   | SQLite WAL Mode Concurrency            | SQLite journal mode: WAL
-  🟢 PASS   | In-Memory Ring Buffer Allocation       | 50,000 slots allocated in 4.14 ms
-  🟢 PASS   | W3C Distributed Traceparent Protocol   | Formatted: 00-4a7f5ff18f5949f58f5...
-  🟢 PASS   | ZeroLeak PII De-Identification Engine  | Masking & restoration verified in < 0.1 ms
-  🟢 PASS   | HyperGate BM25 Inverted Index Pruning  | Semantic tool ranking verified in < 0.05 ms
-  🟢 PASS   | ZeroMCP JSON-RPC 2.0 Fast Dispatch     | Fast-path in-memory dispatch verified (< 0.02 ms)
+  🟢 PASS   | Zero 3rd-Party Dependencies            | AST-verified 14 zerostack/*.py modules: stdlib only
+  🟢 PASS   | SQLite WAL Mode Concurrency            | WAL=WAL, SQLite 3.45.1 (single_coordinator=True required)
+  🟢 PASS   | In-Memory Ring Buffer Allocation       | 50,000 slots allocated in 4.50 ms
+  🟢 PASS   | W3C Distributed Traceparent Protocol   | Formatted: 00-2d0c7586584e4f4fb96...
+  🟢 PASS   | ZeroLeak PII De-Identification Engine  | Mask+unmask measured (83.0 us)
+  🟢 PASS   | HyperGate BM25 Inverted Index Pruning  | BM25 ranked in 10.4 us
+  🟢 PASS   | ZeroMCP JSON-RPC 2.0 Fast Dispatch     | In-memory dispatch measured (4.5 us)
   🟢 PASS   | ZeroLoop SHA-256 State Chaining        | Chain verified: True
-  🟢 PASS   | Air-Gapped Network Isolation           | Zero outbound telemetry pings; VPC & enclave safe
-  🟢 PASS   | ZeroGuard Deterministic Policy Engine  | Shell lexer & surrogate egress verified (< 0.15 ms)
+  🟢 PASS   | Air-Gapped Network Isolation           | Observed 0 outbound socket connect attempt(s) during audit
+  🟢 PASS   | ZeroGuard Deterministic Policy Engine  | Shell lexer & surrogate egress verified (94.5 us)
 ===========================================================================
 Outcome: 🎉 11/11 CHECKS PASSED - ENVIRONMENT IS ENTERPRISE READY
 ```
+
+#### Graduated Maturity Rollout (`zerostack init --level 0 → 3`)
+
+| Level | Scope Added | Operational Readiness Command |
+| :---: | :--- | :--- |
+| **`0`** | Neutral private gateway (`policy.json`, `models.json` w/ `store=false`, `retention_policy.json`) | `zerostack init --level 0 --dir ./cfg --json` |
+| **`1`** | Default-deny `egress_policy.json`, RFC 8785 `registry.lock.json` (`SENSITIVE_READ`), tenant-bound `identity_profile.json` | `zerostack init --level 1 --dir ./cfg --force --json` |
+| **`2`** | `DRY_RUN=true` 14-day HITL burn-in (`hitl_policy.json` w/ SoD) + micro-dollar `budget_policy.json` | `zerostack init --level 2 --dir ./cfg --force --json` |
+| **`3`** | Loopback OTel Collector (`otel-collector-zerostack-v2.yaml`), `sandbox_profile.json`, `webhook_policy.json` | `zerostack init --level 3 --dir ./cfg --force --json` |
+
+```bash
+# Schema migration & verified rollback (SQLite v1.1 -> v2.0)
+python3 -m zerostack.cli migrate inspect --db ./state/zerostack.db --json
+python3 -m zerostack.cli migrate upgrade --db ./state/zerostack.db --single-coordinator --json
+
+# Sealed golden eval CI gate (exit 0 pass / 1 fail / 2 tamper)
+python3 -m zerostack.cli eval run --suite ./evals/golden.json --junit-xml ./evals/junit.xml
+```
+
+> **Modular Adoption (1–2 Packages Standalone):** Teams do not need to adopt all 6 engines on Day 1. Every pillar (`ZeroMCP`, `HyperGate`, `ZeroLeak`, `ZeroLoop`, `AgentTrace`, `ZeroGuard`) operates independently with `0` third-party Python dependencies — common starting pairs include `ZeroLeak + ZeroGuard` (privacy + egress/policy firewall), `ZeroMCP + HyperGate` (read-only SQL/MCP + BM25 pruning), and `ZeroLoop + AgentTrace` (audit outbox + OTLP/HTTP export).
 
 ---
 
