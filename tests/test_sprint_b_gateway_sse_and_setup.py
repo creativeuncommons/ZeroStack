@@ -223,7 +223,8 @@ class TestSprintBGatewaySSEAndSetup(unittest.TestCase):
 
             if h == "hermes":
                 sh_path = tdir / ".hermes" / "hooks" / "zeroguard-hermes-pre-tool.sh"
-                self.assertTrue(bool(sh_path.stat().st_mode & stat.S_IXUSR))
+                if sys.platform != "win32":
+                    self.assertTrue(bool(sh_path.stat().st_mode & stat.S_IXUSR))
 
             # Second run skips existing without overwriting
             again = zeroguard.setup_harness_config(h, target_dir=tdir)

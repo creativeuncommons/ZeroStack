@@ -1,0 +1,4 @@
+# Exact pinned versions for the ZeroStack `:v2.1.0-enterprise` container image.
+# The core `creativeuncommons-zerostack` wheel remains 0 third-party dependencies (pure stdlib).
+cryptography==44.0.2
+psycopg[binary,pool]==3.2.6

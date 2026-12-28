@@ -21,7 +21,16 @@ services:
       APPROVED_PROVIDER_CIDR: "${APPROVED_PROVIDER_CIDR}"
       TENANT_ID: "${TENANT_ID}"
       ZEROMCP_AUTH_SECRET: "${ZEROMCP_AUTH_SECRET:?ZEROMCP_AUTH_SECRET is required}"
+      # Note: URL-encode special characters (e.g. @ : / ?) inside POSTGRES_PASSWORD when building DSN.
       ZEROSTACK_POSTGRES_DSN: "postgresql://${POSTGRES_USER:-zerostack}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-zerostack}"
+      # Optional native cloud provider credentials (only set for providers enabled in retention_policy.json)
+      AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID:-}"
+      AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY:-}"
+      AWS_SESSION_TOKEN: "${AWS_SESSION_TOKEN:-}"
+      AWS_REGION: "${AWS_REGION:-}"
+      AZURE_OPENAI_API_KEY: "${AZURE_OPENAI_API_KEY:-}"
+      GOOGLE_OAUTH_ACCESS_TOKEN: "${GOOGLE_OAUTH_ACCESS_TOKEN:-}"
+      GOOGLE_APPLICATION_CREDENTIALS: "${GOOGLE_APPLICATION_CREDENTIALS:-}"
     volumes:
       - "${ZEROSTACK_CONFIG_DIR:-./config}:/etc/zerostack:ro"
       - zerostack-state:/var/lib/zerostack
@@ -61,7 +70,7 @@ services:
       - zerostack-internal
 
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.114.0
+    image: otel/opentelemetry-collector-contrib:0.120.0
     read_only: true
     cap_drop:
       - ALL
@@ -72,6 +81,8 @@ services:
       - ../configs/otel-collector-zerostack-v2.yaml:/etc/otelcol/config.yaml:ro
     networks:
       - zerostack-internal
+      # Uncomment to forward OTLP telemetry to an external SIEM / observability backend:
+      # - zerostack-egress
 
 volumes:
   zerostack-state:

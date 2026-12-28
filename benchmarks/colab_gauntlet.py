@@ -102,17 +102,35 @@ def _count_open_fds() -> int:
     return -1
 
 
-def _get_git_sha() -> str:
-    env_sha = os.environ.get("ZEROSTACK_GIT_SHA", "").strip()
-    if env_sha:
-        return env_sha
+def _get_git_provenance() -> Dict[str, Any]:
+    sha = os.environ.get("ZEROSTACK_GIT_SHA", "").strip()
+    dirty: Optional[bool] = None
+    submodules: Dict[str, str] = {}
     try:
-        r = subprocess.run(["git", "-C", str(SUITE_ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5)
-        if r.returncode == 0 and r.stdout.strip():
-            return r.stdout.strip()
+        if not sha:
+            r = subprocess.run(["git", "-C", str(SUITE_ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5)
+            if r.returncode == 0 and r.stdout.strip():
+                sha = r.stdout.strip()
+        ds = subprocess.run(["git", "-C", str(SUITE_ROOT), "status", "--porcelain"], capture_output=True, text=True, timeout=5)
+        if ds.returncode == 0:
+            dirty = bool(ds.stdout.strip())
+        sm = subprocess.run(["git", "-C", str(SUITE_ROOT), "submodule", "status"], capture_output=True, text=True, timeout=5)
+        if sm.returncode == 0:
+            for line in sm.stdout.splitlines():
+                parts = line.strip().lstrip("+-U").split()
+                if len(parts) >= 2:
+                    submodules[parts[1]] = parts[0][:12]
     except Exception:
         pass
-    return "workspace"
+    return {
+        "git_sha": sha or "workspace",
+        "git_dirty": dirty,
+        "submodule_shas": submodules,
+    }
+
+
+def _get_git_sha() -> str:
+    return str(_get_git_provenance()["git_sha"])
 
 
 def _rust_version(bin_path: Path) -> Optional[str]:
@@ -989,18 +1007,57 @@ def run_axis5_standalone_vs_fullstack(proxy_url: str, proxy: _WireCaptureProxy, 
     lock = threading.Lock()
 
     try:
-        # Track Baseline: Raw concurrent HTTP LLM calls (no wrappers)
+        # Track Baseline: Identical prompt & max_tokens=24 for fair signed-delta comparison
         def _run_raw(t_idx: int) -> float:
             cl = _SimpleOpenAIClient(proxy_url)
             t0 = time.perf_counter()
-            _ = cl.chat.completions.create(model=model, temperature=0.0, messages=[{"role": "user", "content": f"Tenant {t_idx} status check."}], tools=oa_500[:5])
+            _ = cl.chat.completions.create(
+                model=model,
+                temperature=0.0,
+                max_tokens=24,
+                messages=[{"role": "user", "content": f"Tenant {t_idx} status check."}],
+                tools=oa_500[:5],
+            )
             return (time.perf_counter() - t0) * 1000.0
 
         with ThreadPoolExecutor(max_workers=tenants) as ex:
             raw_lats = sorted(ex.map(_run_raw, range(tenants)))
         raw_p50 = _percentile(raw_lats, 0.50)
 
-        comparison: Dict[str, Any] = {"raw_llm_baseline_p50_ms": raw_p50}
+        # Also measure pure-CPU ZeroStack middleware overhead (zero LLM variance)
+        mw_cfg = EnterpriseConfig(
+            app_name="Ax5MiddlewareCPU",
+            storage_dir=os.path.join(td, "mw_loops"),
+            trace_dir=os.path.join(td, "mw_traces"),
+            shard_by_pid=True,
+            sharded_loop_subdirs=True,
+            block_surrogate_egress_tools=["external_*"],
+        )
+        mw_pipe = ZeroStackPipeline(mw_cfg)
+        mw_lats: List[float] = []
+        for i in range(40):
+            t0_mw = time.perf_counter()
+            with mw_pipe.session(f"ax5_mw_{i}") as s_mw:
+                m_txt = s_mw.mask(f"Audit tenant {i} email user{i}@privatebank.org SSN 611-22-{1000+i:04d}")
+                _ = s_mw.prune_tools(m_txt, catalog_500, top_k=5)
+                _ = s_mw.unmask(m_txt)
+            mw_lats.append((time.perf_counter() - t0_mw) * 1000.0)
+        mw_pipe.close()
+        mw_lats.sort()
+        mw_p50 = _percentile(mw_lats, 0.50)
+        mw_p95 = _percentile(mw_lats, 0.95)
+        mw_sla_ms = 50.0
+
+        comparison: Dict[str, Any] = {
+            "raw_llm_baseline_p50_ms": raw_p50,
+            "pure_cpu_middleware_overhead": {
+                "n": len(mw_lats),
+                "p50_ms": round(mw_p50, 3),
+                "p95_ms": round(mw_p95, 3),
+                "sla_threshold_p95_ms": mw_sla_ms,
+                "passed": mw_p95 < mw_sla_ms,
+            },
+        }
 
         # Standalone ZeroMCP concurrent stdio + live LLM
         def _run_zm(_t_idx: int) -> Tuple[float, bool]:
@@ -1201,7 +1258,8 @@ def run_axis5_standalone_vs_fullstack(proxy_url: str, proxy: _WireCaptureProxy, 
                     disk_leaks += 1
 
         zs_p50 = _percentile(sorted(x[0] for x in zs_res), 0.50)
-        overhead_ms = round(max(0.0, zs_p50 - raw_p50), 3)
+        # Signed delta (never clamped to 0.0 so LLM generation variance stays visible!)
+        overhead_ms = round(zs_p50 - raw_p50, 3)
         overhead_pct = round((overhead_ms / max(raw_p50, 0.01)) * 100.0, 2)
         comparison["ZeroStack_full"] = {
             "p50_ms": zs_p50,
@@ -1209,7 +1267,7 @@ def run_axis5_standalone_vs_fullstack(proxy_url: str, proxy: _WireCaptureProxy, 
             "overhead_pct_vs_raw_llm": overhead_pct,
             "wire_pii_leaks": int(proxy.wire_contains_any(tenant_secrets)),
             "disk_pii_leaks": disk_leaks,
-            "passed": all(x[1] for x in zs_res) and disk_leaks == 0,
+            "passed": all(x[1] for x in zs_res) and disk_leaks == 0 and comparison["pure_cpu_middleware_overhead"]["passed"],
         }
         out_hashes_path.write_text("\n".join(json.dumps(h) for h in transcript_hashes) + "\n", encoding="utf-8")
         return {
@@ -1449,7 +1507,7 @@ def render_markdown(receipt: Dict[str, Any]) -> str:
         f"> Generated automatically at `{m['timestamp_utc']}` | Mode: **`{m['run_mode']}`**",
         "",
         "## Host & Provenance",
-        f"- **Git Commit:** `{m['git_sha']}` | **Platform:** `{m['platform']}` (`{m['machine']}`, `{m['cpu_count']}` CPUs)",
+        f"- **Git Commit:** `{m['git_sha']}` (`dirty={m.get('git_dirty')}`) | **Platform:** `{m['platform']}` (`{m['machine']}`, `{m['cpu_count']}` CPUs)",
         f"- **LLM Model:** `{m.get('llm_model')}` | **GPU:** `{m.get('gpu_info') or 'none'}`",
         f"- **Python:** `{m['python_version']}` | **Rust `zeroguard`:** `{m.get('rust_zeroguard_version')}` | **Elapsed:** `{m['total_elapsed_s']} s`",
         "",
@@ -1489,10 +1547,13 @@ def render_markdown(receipt: Dict[str, Any]) -> str:
     ):
         entry = a5["comparison"][pillar_key]
         p50 = float(entry["p50_ms"])
-        delta_ms = round(max(0.0, p50 - raw_base), 3)
+        # Signed delta (never clamped to 0.0)
+        delta_ms = round(p50 - raw_base, 3)
         delta_pct = round((delta_ms / raw_base) * 100.0, 2)
+        sign_ms = f"+{delta_ms}" if delta_ms >= 0 else f"{delta_ms}"
+        sign_pct = f"+{delta_pct}" if delta_pct >= 0 else f"{delta_pct}"
         status = "**PASS**" if entry["passed"] else "**FAIL**"
-        lines.append(f"| `{pillar_key}` | `{p50}` | `+{delta_ms} ms (+{delta_pct}%)` | {status} |")
+        lines.append(f"| `{pillar_key}` | `{p50}` | `{sign_ms} ms ({sign_pct}%)` | {status} |")
     lines.append("")
     return "\n".join(lines)
 
@@ -1560,13 +1621,16 @@ def main() -> int:
 
         overall = all(x["passed"] for x in (a1, a2, a3, a4, a5, a6, a7))
         rust_zg = PROJECTS_ROOT / "ZeroGuard" / "zeroguard-rs" / "target" / "release" / ("zeroguard.exe" if sys.platform == "win32" else "zeroguard")
+        prov = _get_git_provenance()
         receipt = {
             "metadata": {
                 "timestamp_utc": datetime.now(timezone.utc).isoformat(),
                 "run_mode": "dry_run_local_stub" if args.dry_run_local_stub else args.runtime_label,
                 "llm_model": effective_model,
                 "gpu_info": _detect_gpu_info(),
-                "git_sha": _get_git_sha(),
+                "git_sha": prov["git_sha"],
+                "git_dirty": prov["git_dirty"],
+                "submodule_shas": prov["submodule_shas"],
                 "platform": platform.platform(),
                 "machine": platform.machine(),
                 "cpu_count": os.cpu_count(),

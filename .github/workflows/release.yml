@@ -10,6 +10,42 @@ permissions:
   contents: read
 
 jobs:
+  verify-gate:
+    name: Full Conformance, Rust Locked & Helm Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Run full conformance & Sprint B/C/D test suites
+        run: |
+          python3 scripts/zerostack-check --audit
+          python3 -m unittest discover -s packages/ZeroGuard/tests -p 'test_zeroguard.py'
+          python3 -m unittest discover -s tests -p 'test_sprint_b_gateway_sse_and_setup.py'
+          python3 -m unittest discover -s tests -p 'test_sprint_c_release_ready.py'
+          python3 -m unittest discover -s tests -p 'test_sprint_d_closure.py'
+      - name: Locked Rust parity tests
+        run: |
+          cargo test --locked --manifest-path packages/ZeroGuard/zeroguard-rs/Cargo.toml
+          cargo test --locked --manifest-path packages/ZeroMCP/zeromcp-rs/Cargo.toml
+          cargo test --locked --manifest-path packages/ZeroLeak/zeroleak-rs/Cargo.toml
+      - name: Helm lint & template verification
+        run: |
+          helm lint deploy/helm/zerostack
+          helm template zs-rel deploy/helm/zerostack \
+            --set gatewayConfig.openaiAccountId=acct-rel \
+            --set gatewayConfig.zdrAttestationRef=zdr-rel \
+            --set 'gatewayConfig.approvedProviderCidrs={10.0.0.0/8}' \
+            --set gatewayConfig.tenantId=tenant-rel | grep -q 'v2.1.0-enterprise'
+
   build-python:
     name: Build & Smoke-Test Python Wheel & Sdist
     runs-on: ubuntu-latest
@@ -95,7 +131,7 @@ jobs:
 
   publish-ghcr:
     name: Publish Container Images to GHCR
-    needs: [build-python, build-rust]
+    needs: [verify-gate, build-python, build-rust]
     permissions:
       contents: read
       packages: write
@@ -136,7 +172,7 @@ jobs:
 
   publish-pypi:
     name: Publish to PyPI (OIDC Trusted Publishing)
-    needs: [build-python, build-rust]
+    needs: [verify-gate, build-python, build-rust]
     permissions:
       id-token: write
     runs-on: ubuntu-latest
@@ -152,7 +188,7 @@ jobs:
 
   github-release:
     name: Publish GitHub Release
-    needs: [build-python, build-rust]
+    needs: [verify-gate, build-python, build-rust]
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -165,7 +201,7 @@ jobs:
           merge-multiple: true
       - name: Include SBOMs & SHA256SUMS
         run: |
-          cp sbom/zerostack-*.json artifacts/ 2>/dev/null || true
+          cp sbom/zerostack-v2.1.0.*.json artifacts/ 2>/dev/null || true
           (cd artifacts && sha256sum * > SHA256SUMS.txt)
       - name: Create Release
         uses: softprops/action-gh-release@v2

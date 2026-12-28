@@ -41,11 +41,13 @@ def take_bounded_slice(text: str, max_chars: int = MAX_INPUT_CHARS) -> str:
 class ZeroStackSession:
     """Manages state, masking, policy checks, and tracing for an individual execution session."""
 
-    def __init__(self, pipeline: "ZeroStackPipeline", session_id: str):
+    def __init__(self, pipeline: "ZeroStackPipeline", session_id: str, *, clear_vault_on_exit: bool = False):
         self.pipeline = pipeline
         self.session_id = session_id
+        self.clear_vault_on_exit = bool(clear_vault_on_exit)
         self.root_span = None
         self.trace_id = None
+        self.vault_trace_id = f"sess:{session_id}"
         self.root_span_id = None
         self.w3c_traceparent = None
         self.loop = None
@@ -53,7 +55,7 @@ class ZeroStackSession:
         self.unmasked_fields_skipped = 0
         self.policy_checks = 0
         self.policy_blocked = 0
-        self._keep_vault_alive = False
+        self._keep_vault_alive = not self.clear_vault_on_exit
         self._turn_loop_id = session_id
 
     def __enter__(self):
@@ -110,11 +112,13 @@ class ZeroStackSession:
         return self
 
     def purge_vault(self) -> None:
-        if self.trace_id and hasattr(self.pipeline.vault, "vault"):
-            try:
-                self.pipeline.vault.vault.purge(self.trace_id)
-            except Exception:
-                pass
+        if hasattr(self.pipeline.vault, "vault"):
+            for tid in {self.vault_trace_id, self.trace_id}:
+                if tid:
+                    try:
+                        self.pipeline.vault.vault.purge(tid)
+                    except Exception:
+                        pass
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         try:
@@ -127,7 +131,7 @@ class ZeroStackSession:
                 else:
                     self.loop.journal.close()
         finally:
-            if not self._keep_vault_alive:
+            if self.clear_vault_on_exit and not self._keep_vault_alive:
                 self.purge_vault()
             if self.span_ctx:
                 if exc_type:
@@ -137,22 +141,23 @@ class ZeroStackSession:
             self.pipeline.tracer.flush(timeout=5.0)
 
     def mask(self, text: str) -> str:
-        """De-identifies sensitive entities using v2 NFKC+Cf-safe ThreeRepMasker."""
+        """De-identifies sensitive entities using v2 NFKC+Cf-safe ThreeRepMasker (conversation-scoped vault)."""
         if getattr(self.pipeline, "_three_rep_masker", None) is not None:
             try:
-                return self.pipeline._three_rep_masker.mask(text, self.trace_id).redacted_transport
+                return self.pipeline._three_rep_masker.mask(text, self.vault_trace_id).redacted_transport
             except Exception:
                 pass
-        return self.pipeline.vault.mask(text, trace_id=self.trace_id)
+        return self.pipeline.vault.mask(text, trace_id=self.vault_trace_id)
 
     def unmask(self, text: str) -> str:
         """Restitutes surrogate tokens back to their raw values in-memory."""
-        return self.pipeline.vault.unmask(text, trace_id=self.trace_id)
+        return self.pipeline.vault.unmask(text, trace_id=self.vault_trace_id)
 
     @property
     def entities_masked(self) -> int:
-        """Returns the cumulative count of masked entities recorded for this session trace."""
-        if not self.trace_id:
+        """Returns the cumulative count of masked entities recorded for this session vault."""
+        tid = self.vault_trace_id or self.trace_id
+        if not tid:
             return 0
         receipt = self.pipeline.vault.get_audit_receipt(self.trace_id)
         return int(getattr(receipt, "masked_count", 0)) if receipt is not None else 0
@@ -355,8 +360,23 @@ class ZeroStackPipeline:
             return self.tracer.flush(timeout=timeout)
         return True
 
+    def purge_session(self, session_id: str) -> None:
+        """Explicitly purge all volatile RAM PII surrogates for a conversation session."""
+        if self._vault is not None and hasattr(self._vault, "vault"):
+            try:
+                self._vault.vault.purge(f"sess:{session_id}")
+            except Exception:
+                pass
+        self._session_turn_seq.pop(session_id, None)
+
     def close(self):
-        """Flushes and closes underlying tracer/storage connections cleanly."""
+        """Flushes buffered spans, purges active session vaults, and closes storage connections."""
+        if self._vault is not None and hasattr(self._vault, "vault"):
+            for sid in list(self._session_turn_seq.keys()):
+                try:
+                    self._vault.vault.purge(f"sess:{sid}")
+                except Exception:
+                    pass
         if hasattr(self, "tracer") and self.tracer is not None:
             self.tracer.close()
 
@@ -474,10 +494,16 @@ class ZeroStackPipeline:
         self._init_guard()
         return self
 
-    def session(self, session_id: Optional[str] = None, identity: Optional[Any] = None) -> ZeroStackSession:
+    def session(
+        self,
+        session_id: Optional[str] = None,
+        identity: Optional[Any] = None,
+        *,
+        clear_vault_on_exit: bool = False,
+    ) -> ZeroStackSession:
         """Creates an execution context for an individual multi-turn agent interaction."""
         sid = session_id or f"session_{uuid.uuid4().hex[:12]}"
-        sess = ZeroStackSession(self, sid)
+        sess = ZeroStackSession(self, sid, clear_vault_on_exit=clear_vault_on_exit)
         sess.identity = identity
         return sess
 

@@ -291,11 +291,14 @@ def _build_token_validator(
                     tenant_id=str(ext_res.get("tenant_id") or "default"),
                     trust_domain=TrustDomain.EXTERNAL_IDP,
                     pinned_algs=frozenset(ext_res.get("allowed_algs") or ("RS256", "ES256")),
+                    require_delegated_user=bool(ext_res.get("require_delegated_user", False)),
+                    absent_groups_means_empty=bool(id_raw.get("absent_groups_means_empty", False)),
                     require_oid=bool(ext_res.get("require_oid", "login.microsoftonline.com" in str(ext_res["iss"]))),
                     tenant_claim=str(ext_res.get("tenant_claim", "tid")),
                     jwks_url=str(ext_res["jwks_url"]),
+                    external_verifier=verifier,
                 )
-                return TokenValidator(prof, external_verifier=verifier), errors, warnings
+                return TokenValidator(prof), errors, warnings
             except ImportError:
                 warnings.append("external_idp JWKS configured, but `[enterprise]` extra (`cryptography`) not installed; trying internal_zeromcp.")
         else:
@@ -318,6 +321,7 @@ def _build_token_validator(
             tenant_id=str(int_res.get("tenant_id") or "default"),
             trust_domain=TrustDomain.INTERNAL_ZEROMCP,
             pinned_algs=frozenset({"HS256"}),
+            absent_groups_means_empty=bool(id_raw.get("absent_groups_means_empty", False)),
             required_token_purpose=str(int_res.get("required_token_purpose") or "gateway_call"),
             hs256_secret=secret.encode("utf-8"),
         )
@@ -614,7 +618,7 @@ def build_gateway_from_config_dir(
     def _route_account_resolver(route_id: str) -> Optional[str]:
         return route_accounts.get(route_id) or None
 
-    vertex_provider = VertexOAuthTokenProvider() if any(
+    vertex_provider = VertexOAuthTokenProvider(egress_adapter=egress_adapter) if any(
         "vertex" in p.lower() for p in route_providers.values()
     ) else None
 
@@ -682,21 +686,48 @@ def build_gateway_from_config_dir(
             bp_raw = _load_json(bp_file)
             bp_scopes = bp_raw.get("scopes") or {}
         org_limit = int(bp_scopes.get("org_limit_micro_usd", 500_000_000))
+        team_limit = int(bp_scopes["team_limit_micro_usd"]) if "team_limit_micro_usd" in bp_scopes else None
+        principal_limit = int(bp_scopes["principal_limit_micro_usd"]) if "principal_limit_micro_usd" in bp_scopes else None
+        session_limit = int(bp_scopes["session_limit_micro_usd"]) if "session_limit_micro_usd" in bp_scopes else None
         ledger.configure_scope("org", "default", org_limit)
 
         def _scope_for(identity: Any) -> Dict[str, str]:
             tenant = getattr(identity, "tenant_id", None) if identity is not None else None
-            if tenant and tenant != "default":
+            org_id = tenant if (tenant and tenant != "default") else "default"
+            if org_id != "default":
                 try:
-                    ledger.configure_scope("org", tenant, org_limit)
+                    ledger.configure_scope("org", org_id, org_limit)
                 except Exception:
                     pass
-                return {"org": tenant}
-            return {"org": "default"}
+            scopes: Dict[str, str] = {"org": org_id}
+            if identity is not None:
+                team_id = getattr(identity, "team_id", None) or getattr(identity, "team", None)
+                if team_id and team_limit is not None:
+                    try:
+                        ledger.configure_scope("team", str(team_id), team_limit)
+                    except Exception:
+                        pass
+                    scopes["team"] = str(team_id)
+                principal_id = getattr(identity, "principal_id", None)
+                if principal_id and principal_limit is not None:
+                    try:
+                        ledger.configure_scope("principal", str(principal_id), principal_limit)
+                    except Exception:
+                        pass
+                    scopes["principal"] = str(principal_id)
+                session_id = getattr(identity, "jti", None)
+                if session_id and session_limit is not None:
+                    try:
+                        ledger.configure_scope("session", str(session_id), session_limit)
+                    except Exception:
+                        pass
+                    scopes["session"] = str(session_id)
+            return scopes
 
         reserved_estimates: Dict[str, int] = {}
+        reserved_lock = threading.Lock()
 
-        def _reserve_stream(payload_or_est: Any, rid: str, identity: Any) -> Optional[str]:
+        def _reserve_budget(payload_or_est: Any, rid: str, identity: Any) -> Optional[str]:
             est = (
                 estimate_request_micro_usd(payload_or_est, _pricing_for(rid))
                 if isinstance(payload_or_est, Mapping)
@@ -705,32 +736,57 @@ def build_gateway_from_config_dir(
             res = ledger.reserve(_scope_for(identity), est)
             if not getattr(res, "reservation_id", None):
                 return None
-            reserved_estimates[res.reservation_id] = est
+            with reserved_lock:
+                reserved_estimates[res.reservation_id] = est
             return res.reservation_id
 
-        def _settle_stream(tok: str, events: Any, rid: str = "") -> None:
-            est = reserved_estimates.pop(tok, 1)
-            actual = compute_usage_micro_usd(events, _pricing_for(rid), fallback_micro_usd=min(est, max(1, est // 2)))
+        def _pop_est(tok: str) -> int:
+            with reserved_lock:
+                return reserved_estimates.pop(tok, 1)
+
+        def _settle_budget(tok: str, events_or_body: Any, rid: str = "") -> None:
+            est = _pop_est(tok)
+            actual = compute_usage_micro_usd(
+                events_or_body,
+                _pricing_for(rid),
+                fallback_micro_usd=min(est, max(1, est // 2)),
+            )
             ledger.settle(tok, min(est, actual) if actual <= est else actual)
 
+        def _release_budget(tok: str) -> Any:
+            _pop_est(tok)
+            return ledger.release(tok)
+
+        def _unknown_budget(tok: str, reason: str) -> Any:
+            _pop_est(tok)
+            return ledger.mark_unknown_outcome(tok, str(reason))
+
         stream_hooks = {
-            "reserve": _reserve_stream,
-            "dispatch": lambda tok, rid, _id: ledger.mark_dispatched(tok, audit_intent={"route": rid}),
-            "release": lambda tok: (reserved_estimates.pop(tok, None), ledger.release(tok))[1],
-            "settle": _settle_stream,
-            "mark_unknown_outcome": lambda tok, reason: (reserved_estimates.pop(tok, None), ledger.mark_unknown_outcome(tok, str(reason)))[1],
+            "reserve": _reserve_budget,
+            "dispatch": lambda tok, rid, _id: ledger.mark_dispatched(tok, audit_intent={"route": rid, "stream": True}),
+            "release": _release_budget,
+            "settle": _settle_budget,
+            "mark_unknown_outcome": _unknown_budget,
+        }
+        request_hooks = {
+            "reserve": _reserve_budget,
+            "dispatch": lambda tok, rid, _id: ledger.mark_dispatched(tok, audit_intent={"route": rid, "stream": False}),
+            "release": _release_budget,
+            "settle": _settle_budget,
+            "mark_unknown_outcome": _unknown_budget,
         }
 
         def _reserve_attempt(attempts: int, rid: str, identity: Any) -> bool:
-            est = estimate_request_micro_usd({"max_tokens": 512}, _pricing_for(rid))
-            res = ledger.reserve(_scope_for(identity), est)
-            if not getattr(res, "reservation_id", None):
+            tok = _reserve_budget({"max_tokens": 512}, rid, identity)
+            if not tok:
                 return False
-            ledger.mark_dispatched(res.reservation_id, audit_intent={"route": rid, "attempt": attempts})
-            ledger.settle(res.reservation_id, est)
+            ledger.mark_dispatched(tok, audit_intent={"route": rid, "attempt": attempts})
+            ledger.settle(tok, _pop_est(tok))
             return True
 
         reserve_fn = _reserve_attempt
+    else:
+        request_hooks = None
 
     # Optional identity-bound disclosure authorizer (fail-closed by default!)
     def _disclosure_authorizer(identity: Any, _tid: str, _tok: str, _fkind: str) -> bool:
@@ -749,6 +805,8 @@ def build_gateway_from_config_dir(
         upstream_transport=_upstream_transport,
         stream_transport=stream_transport,
         stream_accounting_hooks=stream_hooks,
+        request_accounting_hooks=request_hooks,
+        model_alias_resolver=(lambda m: model_aliases.get(m, m)) if model_aliases else None,
         reserve_attempt_fn=reserve_fn,
         token_validator=validator,
         masker=masker,
@@ -758,8 +816,18 @@ def build_gateway_from_config_dir(
         transport_enforces_egress=True,
         clock_ms=lambda: int(time.time() * 1000),
     )
+    # Optional config-dir ZeroGuard policy & killswitch wiring
+    guard_engine = None
+    policy_file = cfg_path / "policy.json"
+    if policy_file.exists():
+        try:
+            loaded_rules, _ = zeroguard.load_policy_file(policy_file)
+            guard_engine = zeroguard.ZeroGuardEngine(rules=loaded_rules)
+        except Exception as exc:
+            warnings.append(f"Failed to load optional policy.json: {exc}")
     # Attach runtime handles for clean inspection/shutdown
     dispatcher._ledger = ledger  # type: ignore[attr-defined]
+    dispatcher._guard = guard_engine  # type: ignore[attr-defined]
     dispatcher._killswitch = killswitch_client  # type: ignore[attr-defined]
     dispatcher._otlp_exporter = otlp_exporter  # type: ignore[attr-defined]
 

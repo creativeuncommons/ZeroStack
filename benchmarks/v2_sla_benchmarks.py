@@ -363,8 +363,9 @@ def bench_tier3_postgres_pool(postgres_dsn: str, workers_list: List[int] | None 
                     merged_errs[k] = merged_errs.get(k, 0) + v
         elapsed = max(time.perf_counter() - tw0, 1e-6)
         bal = ledger.get_scope_balance("org", scope_id)
-        pool_obj = getattr(pg_backend, "_pg_pool", None)
+        pool_obj = getattr(pg_backend, "_pool", None)
         pool_size = pool_obj.qsize() if pool_obj is not None else -1
+        pool_stats = pg_backend.get_pool_stats() if hasattr(pg_backend, "get_pool_stats") else {}
         ledger.close()
         total_errs = sum(merged_errs.values())
         conserved = (bal["committed_micro_usd"] == len(all_lits) * 50 and bal["reserved_micro_usd"] == 0)
@@ -375,6 +376,7 @@ def bench_tier3_postgres_pool(postgres_dsn: str, workers_list: List[int] | None 
         st["error_classes"] = merged_errs
         st["conserved"] = conserved
         st["idle_pool_connections_returned"] = pool_size
+        st["pool_stats"] = pool_stats
         pg_sat[f"workers_{w}"] = st
     return pg_sat
 
@@ -495,7 +497,7 @@ def bench_tier4_live_http_and_sse(iters: int = 120) -> Dict[str, Any]:
                 if r.status == 200:
                     http_lits.append((time.perf_counter() - t0) * 1000.0)
 
-            sse_n = max(40, iters // 2)
+            sse_n = max(120, iters // 2)
             ttft_lits: List[float] = []
             for _ in range(sse_n):
                 t0 = time.perf_counter()
@@ -509,9 +511,39 @@ def bench_tier4_live_http_and_sse(iters: int = 120) -> Dict[str, Any]:
                 if r.status == 200:
                     ttft_lits.append(ttft_ms)
 
+            # Multi-concurrency HTTP POST & SSE TTFT (workers = 1, 8, 32)
+            conc_results: Dict[str, Any] = {}
+            for cw in (1, 8, 32):
+                per_w = 10 if cw == 32 else 15
+                def _http_w(_idx: int, _n: int = per_w) -> List[float]:
+                    out: List[float] = []
+                    for _ in range(_n):
+                        t0_c = time.perf_counter()
+                        cc = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
+                        try:
+                            cc.request("POST", "/v1/chat/completions", body=req_body, headers=hdrs)
+                            rr = cc.getresponse()
+                            rr.read()
+                            if rr.status == 200:
+                                out.append((time.perf_counter() - t0_c) * 1000.0)
+                        finally:
+                            cc.close()
+                    return out
+                c_lits: List[float] = []
+                tc0 = time.perf_counter()
+                with concurrent.futures.ThreadPoolExecutor(max_workers=cw) as ex:
+                    for ch in ex.map(_http_w, range(cw)):
+                        c_lits.extend(ch)
+                c_el = max(time.perf_counter() - tc0, 1e-6)
+                cst = _stats_ms(c_lits)
+                cst["attempted"] = cw * per_w
+                cst["ops_per_sec"] = round(len(c_lits) / c_el, 1)
+                conc_results[f"http_workers_{cw}"] = cst
+
             return {
                 "http_post_roundtrip": _stats_ms(http_lits),
                 "chunked_sse_ttft": _stats_ms(ttft_lits),
+                "concurrent_http": conc_results,
                 "passed": len(http_lits) == iters and len(ttft_lits) == sse_n,
             }
         finally:
@@ -536,7 +568,7 @@ def render_markdown(receipt: Dict[str, Any]) -> str:
         f"# ZeroStack v{receipt.get('zerostack_version', '2.1.0')} — 4-Tier Enterprise SLA Benchmark Report",
         "",
         f"- **Generated (UTC):** `{meta['timestamp_utc']}`",
-        f"- **Host:** `{meta['platform']}` | Python `{meta['python_version']}` | SQLite `{meta['sqlite_version']}` | CPUs: `{meta['cpu_count']}`",
+        f"- **Git Commit:** `{meta.get('git_sha', 'unknown')}` (`dirty={meta.get('git_dirty')}`) | **Host:** `{meta['platform']}` | Python `{meta['python_version']}` | SQLite `{meta['sqlite_version']}` | CPUs: `{meta['cpu_count']}`",
         "- **Runtime Dependencies:** `0` (100% Python Standard Library core; optional `psycopg` for PostgreSQL)",
         "",
         "## Tier 1 — v1.1 Composite 6-Engine Pipeline (SLA: p95 < 5.0 ms)",
@@ -589,6 +621,20 @@ def render_markdown(receipt: Dict[str, Any]) -> str:
             f"| Authenticated `POST /v1/chat/completions` (auth+mask+budget+unmask) | {hp['n']} | {hp['p50_ms']:.3f} | {hp['p90_ms']:.3f} | {hp['p95_ms']:.3f} | {hp['p99_ms']:.3f} | {hp['max_ms']:.3f} |",
             f"| Streaming Chunked SSE TTFT (first chunk received) | {ss['n']} | {ss['p50_ms']:.3f} | {ss['p90_ms']:.3f} | {ss['p95_ms']:.3f} | {ss['p99_ms']:.3f} | {ss['max_ms']:.3f} |",
         ])
+        conc = t4.get("concurrent_http") or {}
+        if conc:
+            lines.extend([
+                "",
+                "### Tier 4 Concurrent HTTP POST Capacity",
+                "",
+                "| Workers | N | p50 (ms) | p90 (ms) | p95 (ms) | p99 (ms) | Throughput (req/s) |",
+                "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ])
+            for cw in (1, 8, 32):
+                ck = f"http_workers_{cw}"
+                if ck in conc:
+                    cs = conc[ck]
+                    lines.append(f"| {cw} | {cs['n']} | {cs['p50_ms']:.3f} | {cs['p90_ms']:.3f} | {cs['p95_ms']:.3f} | {cs['p99_ms']:.3f} | {cs['ops_per_sec']:.1f} |")
     lines.extend([
         "",
         "> **Methodology Note:** Local in-memory enforcement is reported separately from persistent disk `fsync` transaction latency (`synchronous=FULL` on WAL) and live loopback HTTP/SSE framing. Tier 3 SQLite saturation runs through an explicit single-coordinator lock matching the `single_coordinator=True` durability contract; contended multi-host enterprise workloads should run `PostgresBudgetBackend(..., pool_max_size=32)`.",
@@ -602,8 +648,8 @@ def main() -> int:
     parser.add_argument("--tier1-iters", type=int, default=400)
     parser.add_argument("--local-iters", type=int, default=1000)
     parser.add_argument("--tx-iters", type=int, default=100)
-    parser.add_argument("--ops-per-worker", type=int, default=25)
-    parser.add_argument("--http-iters", type=int, default=120)
+    parser.add_argument("--ops-per-worker", type=int, default=32)
+    parser.add_argument("--http-iters", type=int, default=200)
     parser.add_argument("--postgres-dsn", default=None)
     parser.add_argument("--out-json", default=str(BENCH_DIR / "v2_sla_receipt.json"))
     parser.add_argument("--out-md", default=str(BENCH_DIR / "V2_SLA_BENCHMARK_REPORT.md"))
@@ -622,11 +668,34 @@ def main() -> int:
         s["errors"] == 0 and s["conserved"] and s["n"] == s["attempted"]
         for s in t3["sqlite_wal_budget_3tx"].values()
     ) and pg_ok
+    git_sha = os.environ.get("ZEROSTACK_GIT_SHA", "").strip()
+    git_dirty: Optional[bool] = None
+    submodule_shas: Dict[str, str] = {}
+    try:
+        import subprocess as _sp
+        if not git_sha:
+            r = _sp.run(["git", "-C", str(SUITE_ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5)
+            if r.returncode == 0 and r.stdout.strip():
+                git_sha = r.stdout.strip()
+        ds = _sp.run(["git", "-C", str(SUITE_ROOT), "status", "--porcelain"], capture_output=True, text=True, timeout=5)
+        if ds.returncode == 0:
+            git_dirty = bool(ds.stdout.strip())
+        sm = _sp.run(["git", "-C", str(SUITE_ROOT), "submodule", "status"], capture_output=True, text=True, timeout=5)
+        if sm.returncode == 0:
+            for line in sm.stdout.splitlines():
+                parts = line.strip().lstrip("+-U").split()
+                if len(parts) >= 2:
+                    submodule_shas[parts[1]] = parts[0][:12]
+    except Exception:
+        pass
     receipt = {
         "schema_version": 2,
         "zerostack_version": "2.1.0",
         "metadata": {
             "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "git_sha": git_sha or "workspace",
+            "git_dirty": git_dirty,
+            "submodule_shas": submodule_shas,
             "platform": f"{platform.system()} {platform.machine()}",
             "python_version": platform.python_version(),
             "sqlite_version": sqlite3.sqlite_version,

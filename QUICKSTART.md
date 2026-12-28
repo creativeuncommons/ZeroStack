@@ -24,8 +24,10 @@ python3 -m zerostack.cli init --level 0 --dir ./zerostack-config --json
 python3 -m zerostack.cli arb-report --profile "Solo/Local" --config-dir ./zerostack-config --format markdown
 
 # 4. Validate & start the turnkey loopback gateway (with pinned SSE streaming)
-python3 -m zerostack.cli gateway serve --config-dir ./zerostack-config --validate-only --json
-python3 -m zerostack.cli gateway serve --config-dir ./zerostack-config --host 127.0.0.1 --port 8787
+#    (Pass real ${ENV_VAR} values for authenticated/budgeted prod, or use local dev flags below.)
+export OPENAI_API_KEY="sk-your-key" OPENAI_ACCOUNT_ID="acct-local" ANTHROPIC_ACCOUNT_ID="acct-anth-local" ZDR_ATTESTATION_REF="zdr-local"
+python3 -m zerostack.cli gateway serve --config-dir ./zerostack-config --allow-unauth-loopback --allow-unbudgeted --validate-only --json
+python3 -m zerostack.cli gateway serve --config-dir ./zerostack-config --allow-unauth-loopback --allow-unbudgeted --host 127.0.0.1 --port 8787
 ```
 
 | Level | Command | What It Scaffolds (All `${ENV_VAR}` Placeholders, `0o600` Perms, RFC 8785 Manifest) |

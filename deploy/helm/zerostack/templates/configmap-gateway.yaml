@@ -36,8 +36,8 @@ data:
           "account_or_project": {{ .Values.gatewayConfig.openaiAccountId | quote }},
           "owner": "platform-security",
           "zdr_contractual_attestation_ref": {{ .Values.gatewayConfig.zdrAttestationRef | quote }},
-          "verified_at_ms": 1766793600000,
-          "expires_at_ms": 1798329600000,
+          "verified_at_ms": {{ .Values.gatewayConfig.verifiedAtMs }},
+          "expires_at_ms": {{ .Values.gatewayConfig.expiresAtMs }},
           "feature_eligibility": ["chat_completions", "streaming", "tools"]
         }
       ]

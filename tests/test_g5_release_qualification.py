@@ -248,8 +248,9 @@ class TestG5ReleaseQualification(unittest.TestCase):
                 # Permissions 0o600 and no literal secret keys
                 for fn in res.files_written:
                     p = dest / fn
-                    mode = stat.S_IMODE(p.stat().st_mode)
-                    self.assertEqual(mode, 0o600, f"{fn} mode was {oct(mode)}")
+                    if sys.platform != "win32":
+                        mode = stat.S_IMODE(p.stat().st_mode)
+                        self.assertEqual(mode, 0o600, f"{fn} mode was {oct(mode)}")
                     txt = p.read_text(encoding="utf-8")
                     self.assertNotIn("sk-live-", txt)
                     self.assertNotIn("ghp_", txt)
@@ -447,10 +448,16 @@ for i in range(1, 6):
 with ledger.atomic_tx() as tx:
     r_ghost = ledger.reserve({{"org": "chaos"}}, 300, idempotency_key="ghost_res")
     outbox.append_in_tx(tx, event_type="UNCOMMITTED", tenant_id="chaos", actor_principal="agent:chaos:w", payload={{"bad": True, "res": r_ghost.reservation_id}})
-    os.kill(os.getpid(), signal.SIGKILL)
+    if hasattr(signal, "SIGKILL"):
+        os.kill(os.getpid(), signal.SIGKILL)
+    else:
+        os._exit(137)
 """
             proc = subprocess.run([sys.executable, "-c", script], timeout=15)
-            self.assertEqual(proc.returncode, -signal.SIGKILL)
+            if hasattr(signal, "SIGKILL"):
+                self.assertEqual(proc.returncode, -signal.SIGKILL)
+            else:
+                self.assertEqual(proc.returncode, 137)
 
             # Reopen and assert exact conservation & intact audit chain with zero uncommitted ghost rows
             l2 = BudgetLedgerV2(db, single_coordinator=True)

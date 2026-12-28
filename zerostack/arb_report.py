@@ -612,13 +612,15 @@ def generate_arb_report(
         "packages/ZeroGuard/zeroguard-rs/target/release/zeroguard",
         "../ZeroGuard/zeroguard-rs/target/release/zeroguard",
     ))
-    ax3 = g_data.get("axes", {}).get("axis3_redteam_and_parity", {}) if isinstance(g_data.get("axes"), dict) else {}
+    axes_map = g_data.get("axes", {}) if isinstance(g_data.get("axes"), dict) else {}
+    ax3 = axes_map.get("axis3_live_redteam") or axes_map.get("axis3_redteam_and_parity") or {}
+    ax3_key = "axis3_live_redteam" if "axis3_live_redteam" in axes_map else "axis3_redteam_and_parity"
     if isinstance(ax3, dict) and ax3.get("passed") is False:
-        r_st, r_tid, r_ts = EvidenceState.FAILED, "gauntlet:axis3_redteam_and_parity", g_ts
+        r_st, r_tid, r_ts = EvidenceState.FAILED, f"gauntlet:{ax3_key}", g_ts
     elif g_status == "failed":
         r_st, r_tid, r_ts = EvidenceState.FAILED, "gauntlet:overall", g_ts
     elif g_status == "passed" and isinstance(ax3, dict) and ax3.get("passed") is True:
-        r_st, r_tid, r_ts = EvidenceState.TESTED, "gauntlet:axis3_redteam_and_parity", g_ts
+        r_st, r_tid, r_ts = EvidenceState.TESTED, f"gauntlet:{ax3_key}", g_ts
     else:
         r_st, r_tid, r_ts = (EvidenceState.CONFIGURED if rust_bin and g_status == "absent" else EvidenceState.UNVERIFIED), "", ""
     controls.append(_apply_ext("rust_parity_binaries", ControlEvidence(
@@ -642,9 +644,13 @@ def generate_arb_report(
     elif is_sidecar:
         blocking = blocking or counts["absent"] > 0 or counts["unverified"] > 0
 
+    try:
+        from zerostack import __version__ as _zs_ver
+    except Exception:
+        _zs_ver = "2.1.0"
     return ARBReport(
         schema_version=1,
-        zerostack_version="2.0.0",
+        zerostack_version=_zs_ver,
         deployment_profile=deployment_profile,
         generated_at_utc=gen_iso,
         overall_ready=not blocking,

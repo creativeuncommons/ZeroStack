@@ -24,6 +24,23 @@ spec:
         - name: gateway
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - "python3"
+            - "-m"
+            - "zerostack.cli"
+            - "gateway"
+            - "serve"
+            - "--config-dir"
+            - {{ .Values.configDir | quote }}
+            - "--bind-container"
+            - "--host"
+            - "0.0.0.0"
+            - "--port"
+            - {{ .Values.service.port | quote }}
+            {{- if .Values.budgetDbPath }}
+            - "--budget-db"
+            - {{ .Values.budgetDbPath | quote }}
+            {{- end }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           resources:

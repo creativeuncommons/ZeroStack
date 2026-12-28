@@ -16,11 +16,20 @@ data:
         limit_mib: 256
         spike_limit_mib: 64
     exporters:
+      {{- if .Values.otelSidecar.externalOtlpEndpoint }}
+      otlphttp:
+        endpoint: {{ .Values.otelSidecar.externalOtlpEndpoint | quote }}
+      {{- else }}
       debug:
         verbosity: basic
+      {{- end }}
     service:
       pipelines:
         traces:
           receivers: [otlp]
           processors: [memory_limiter]
+          {{- if .Values.otelSidecar.externalOtlpEndpoint }}
+          exporters: [otlphttp]
+          {{- else }}
           exporters: [debug]
+          {{- end }}

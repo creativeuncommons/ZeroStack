@@ -227,46 +227,148 @@ def _unmask_openai_response(sess: Any, resp: Any) -> Any:
     return resp
 
 
+def _make_delta_unmasker(sess: Any, field_kind: str = "text") -> Any:
+    """Create a stateful TextDeltaUnmasker for split-chunk surrogate buffering."""
+    try:
+        from zeroleak_v2 import TextDeltaUnmasker
+    except ImportError:
+        from zeroleak.zeroleak_v2 import TextDeltaUnmasker
+    pipe = getattr(sess, "pipeline", None)
+    engine = getattr(pipe, "vault", None) if pipe is not None else None
+    tid = getattr(sess, "vault_trace_id", None) or getattr(sess, "trace_id", "")
+    if engine is None or not tid:
+        return None
+    return TextDeltaUnmasker(
+        engine,
+        tid,
+        field_kind=field_kind,
+        disclosure_authorizer=lambda _tid, _tok, _fk: True,
+    )
+
+
+def _unmask_stream_chunk_stateful(sess: Any, chunk: Any, unmaskers: Dict[Any, Any]) -> Any:
+    def _feed(key: Any, text: str, field_kind: str = "text") -> str:
+        u = unmaskers.get(key)
+        if u is None:
+            u = _make_delta_unmasker(sess, field_kind=field_kind)
+            if u is None:
+                return sess.unmask(text)
+            unmaskers[key] = u
+        return u.feed_text(text)
+
+    if isinstance(chunk, dict):
+        out = dict(chunk)
+        choices = out.get("choices")
+        if isinstance(choices, list):
+            new_choices = []
+            for ci, ch in enumerate(choices):
+                if isinstance(ch, dict):
+                    ch_c = dict(ch)
+                    delta = ch_c.get("delta")
+                    if isinstance(delta, dict):
+                        d_c = dict(delta)
+                        if isinstance(d_c.get("content"), str):
+                            d_c["content"] = _feed(("oa_content", ci), d_c["content"])
+                        tcs = d_c.get("tool_calls")
+                        if isinstance(tcs, list):
+                            new_tcs = []
+                            for tc in tcs:
+                                if isinstance(tc, dict):
+                                    tc_c = dict(tc)
+                                    fn = tc_c.get("function")
+                                    if isinstance(fn, dict) and isinstance(fn.get("arguments"), str):
+                                        fn_c = dict(fn)
+                                        fn_c["arguments"] = _feed(
+                                            ("oa_tc", ci, tc_c.get("index", 0)),
+                                            fn_c["arguments"],
+                                            field_kind="tool_args",
+                                        )
+                                        tc_c["function"] = fn_c
+                                    new_tcs.append(tc_c)
+                                else:
+                                    new_tcs.append(tc)
+                            d_c["tool_calls"] = new_tcs
+                        ch_c["delta"] = d_c
+                    new_choices.append(ch_c)
+                else:
+                    new_choices.append(ch)
+            out["choices"] = new_choices
+            return out
+        delta = out.get("delta")
+        if isinstance(delta, dict):
+            d_c = dict(delta)
+            if isinstance(d_c.get("text"), str):
+                d_c["text"] = _feed(("an_text", out.get("index", 0)), d_c["text"])
+            if isinstance(d_c.get("partial_json"), str):
+                d_c["partial_json"] = _feed(("an_json", out.get("index", 0)), d_c["partial_json"], field_kind="tool_args")
+            out["delta"] = d_c
+            return out
+        return _unmask_payload(sess, chunk)
+
+    choices = getattr(chunk, "choices", None)
+    if choices:
+        for ci, ch in enumerate(choices):
+            delta = getattr(ch, "delta", None)
+            if delta is None:
+                continue
+            if isinstance(getattr(delta, "content", None), str):
+                delta.content = _feed(("oa_content", ci), delta.content)
+            tcs = getattr(delta, "tool_calls", None)
+            if tcs:
+                for tc in tcs:
+                    fn = getattr(tc, "function", None)
+                    if fn is not None and isinstance(getattr(fn, "arguments", None), str):
+                        t_idx = getattr(tc, "index", 0)
+                        fn.arguments = _feed(("oa_tc", ci, t_idx), fn.arguments, field_kind="tool_args")
+    elif getattr(chunk, "delta", None) is not None:
+        d = chunk.delta
+        b_idx = getattr(chunk, "index", 0)
+        if isinstance(getattr(d, "text", None), str):
+            d.text = _feed(("an_text", b_idx), d.text)
+        if isinstance(getattr(d, "partial_json", None), str):
+            d.partial_json = _feed(("an_json", b_idx), d.partial_json, field_kind="tool_args")
+    return chunk
+
+
 def _wrap_sync_stream_unmask(sess: Any, raw_stream: Any):
-    """Incrementally unmask sync OpenAI/Anthropic stream chunks and purge vault on EOF/error."""
+    """Incrementally unmask sync OpenAI/Anthropic stream chunks (split-token safe) and purge vault on EOF/error."""
+    unmaskers: Dict[Any, Any] = {}
     try:
         for chunk in raw_stream:
-            if isinstance(chunk, dict):
-                yield _unmask_payload(sess, chunk)
-            else:
-                choices = getattr(chunk, "choices", None)
-                if choices:
-                    for ch in choices:
-                        delta = getattr(ch, "delta", None)
-                        if delta is not None and getattr(delta, "content", None):
-                            delta.content = sess.unmask(delta.content)
-                elif getattr(chunk, "delta", None) is not None:
-                    d = chunk.delta
-                    if getattr(d, "text", None):
-                        d.text = sess.unmask(d.text)
-                yield chunk
+            yield _unmask_stream_chunk_stateful(sess, chunk, unmaskers)
+        # Flush any buffered trailing holdback fragments on clean EOF
+        for key, u in list(unmaskers.items()):
+            tail = u.finish()
+            if tail:
+                if key[0] == "oa_content":
+                    yield {"choices": [{"index": key[1], "delta": {"content": tail}}]}
+                elif key[0] == "oa_tc":
+                    yield {"choices": [{"index": key[1], "delta": {"tool_calls": [{"index": key[2], "function": {"arguments": tail}}]}}]}
+                elif key[0] == "an_text":
+                    yield {"type": "content_block_delta", "index": key[1], "delta": {"type": "text_delta", "text": tail}}
+                elif key[0] == "an_json":
+                    yield {"type": "content_block_delta", "index": key[1], "delta": {"type": "input_json_delta", "partial_json": tail}}
     finally:
         sess.purge_vault()
 
 
 async def _wrap_async_stream_unmask(sess: Any, raw_stream: Any):
-    """Incrementally unmask async OpenAI/Anthropic stream chunks and purge vault on EOF/error."""
+    """Incrementally unmask async OpenAI/Anthropic stream chunks (split-token safe) and purge vault on EOF/error."""
+    unmaskers: Dict[Any, Any] = {}
     try:
         async for chunk in raw_stream:
-            if isinstance(chunk, dict):
-                yield _unmask_payload(sess, chunk)
-            else:
-                choices = getattr(chunk, "choices", None)
-                if choices:
-                    for ch in choices:
-                        delta = getattr(ch, "delta", None)
-                        if delta is not None and getattr(delta, "content", None):
-                            delta.content = sess.unmask(delta.content)
-                elif getattr(chunk, "delta", None) is not None:
-                    d = chunk.delta
-                    if getattr(d, "text", None):
-                        d.text = sess.unmask(d.text)
-                yield chunk
+            yield _unmask_stream_chunk_stateful(sess, chunk, unmaskers)
+        for key, u in list(unmaskers.items()):
+            tail = u.finish()
+            if tail:
+                if key[0] == "oa_content":
+                    yield {"choices": [{"index": key[1], "delta": {"content": tail}}]}
+                elif key[0] == "oa_tc":
+                    yield {"choices": [{"index": key[1], "delta": {"tool_calls": [{"index": key[2], "function": {"arguments": tail}}]}}]}
+                elif key[0] == "an_text":
+                    yield {"type": "content_block_delta", "index": key[1], "delta": {"type": "text_delta", "text": tail}}
+                elif key[0] == "an_json":
+                    yield {"type": "content_block_delta", "index": key[1], "delta": {"type": "input_json_delta", "partial_json": tail}}
     finally:
         sess.purge_vault()
 
@@ -493,7 +595,20 @@ def wrap_anthropic(client: Any, pipeline: Optional[ZeroStackPipeline] = None) ->
                     s = cm.__enter__()
                     orig_text = getattr(s, "text_stream", None)
                     if orig_text is not None:
-                        s.text_stream = (sess.unmask(t) for t in orig_text)
+                        def _stateful_text_stream(src=orig_text):
+                            u = _make_delta_unmasker(sess, field_kind="text")
+                            if u is None:
+                                for t in src:
+                                    yield sess.unmask(t)
+                                return
+                            for t in src:
+                                out = u.feed_text(t)
+                                if out:
+                                    yield out
+                            tail = u.finish()
+                            if tail:
+                                yield tail
+                        s.text_stream = _stateful_text_stream()
                     return s
 
                 def __exit__(self_cm, et, ev, tb):

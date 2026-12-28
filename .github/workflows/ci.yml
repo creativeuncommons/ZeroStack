@@ -46,15 +46,17 @@ jobs:
         shell: bash
         run: |
           chmod +x scripts/zerostack-check
-          python scripts/zerostack-check --audit || python3 scripts/zerostack-check --audit
+          PY=$(command -v python3 || command -v python)
+          $PY scripts/zerostack-check --audit
 
-      - name: Run ZeroGuard & Sprint B/C Unit Suites
+      - name: Run ZeroGuard & Sprint B/C/D Unit Suites
         shell: bash
         run: |
           PY=$(command -v python3 || command -v python)
           $PY -m unittest discover -s packages/ZeroGuard/tests -p 'test_zeroguard.py'
           $PY -m unittest discover -s tests -p 'test_sprint_b_gateway_sse_and_setup.py'
           $PY -m unittest discover -s tests -p 'test_sprint_c_release_ready.py'
+          $PY -m unittest discover -s tests -p 'test_sprint_d_closure.py'
 
   rust-crates:
     name: Rust Parity Tests (locked)
@@ -115,7 +117,14 @@ jobs:
       - name: Helm lint & template check
         run: |
           helm lint deploy/helm/zerostack
-          helm template zs-ci deploy/helm/zerostack --set env.openaiAccountId=acct-ci --set env.zdrAttestationRef=zdr-ci --set env.approvedProviderCidr=10.0.0.0/8 --set env.tenantId=tenant-ci >/dev/null
+          RENDERED=$(helm template zs-ci deploy/helm/zerostack \
+            --set gatewayConfig.openaiAccountId=acct-ci \
+            --set gatewayConfig.zdrAttestationRef=zdr-ci \
+            --set 'gatewayConfig.approvedProviderCidrs={10.0.0.0/8}' \
+            --set gatewayConfig.tenantId=tenant-ci)
+          echo "$RENDERED" | grep -q 'acct-ci'
+          echo "$RENDERED" | grep -q 'v2.1.0-enterprise'
+          echo "$RENDERED" | grep -q 'expires_at_ms.*1830297600000'
       - name: Doc CLI-flag smoke check
         run: |
           python3 -m zerostack.cli --help >/dev/null

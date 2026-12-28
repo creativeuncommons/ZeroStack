@@ -21,7 +21,11 @@ def _resolve_pillar_dir(repo_name: str, pkg_dir_name: str) -> str:
     sib = ROOT.parent / repo_name / pkg_dir_name
     if sib.is_dir():
         return os.path.relpath(sib, ROOT)
-    raise RuntimeError(f"Cannot locate pillar package dir for {repo_name}/{pkg_dir_name}")
+    raise RuntimeError(
+        f"Cannot locate pillar package dir for {repo_name}/{dir_name}. "
+        "Clone with `git clone --recurse-submodules https://github.com/creativeuncommons/ZeroStack.git` "
+        "or install the self-contained wheel (`creativeuncommons-zerostack`)."
+    )
 
 
 _PILLARS = [

@@ -738,20 +738,21 @@ class TestGateG2PrivateGatewayAndFailover(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad_host):
                 gateway_v2.PrivateGatewayV2Server(disp, host=bad_host, port=0)
 
-        with tempfile.TemporaryDirectory() as td:
-            # Symlink target rejected
-            real_sock = os.path.join(td, "real.sock")
-            link_sock = os.path.join(td, "link.sock")
-            os.symlink(real_sock, link_sock)
-            with self.assertRaises(ValueError):
-                gateway_v2.PrivateGatewayV2Server(disp, uds_path=link_sock)
+        if hasattr(socket, "AF_UNIX") and sys.platform != "win32":
+            with tempfile.TemporaryDirectory() as td:
+                # Symlink target rejected
+                real_sock = os.path.join(td, "real.sock")
+                link_sock = os.path.join(td, "link.sock")
+                os.symlink(real_sock, link_sock)
+                with self.assertRaises(ValueError):
+                    gateway_v2.PrivateGatewayV2Server(disp, uds_path=link_sock)
 
-            # World-writable parent dir rejected
-            ww = os.path.join(td, "ww")
-            os.mkdir(ww)
-            os.chmod(ww, 0o777)
-            with self.assertRaises(ValueError):
-                gateway_v2.PrivateGatewayV2Server(disp, uds_path=os.path.join(ww, "gw.sock"))
+                # World-writable parent dir rejected
+                ww = os.path.join(td, "ww")
+                os.mkdir(ww)
+                os.chmod(ww, 0o777)
+                with self.assertRaises(ValueError):
+                    gateway_v2.PrivateGatewayV2Server(disp, uds_path=os.path.join(ww, "gw.sock"))
 
     def test_real_loopback_and_uds_roundtrips_and_framing(self):
         zl = zeroleak_mod.ZeroLeak(mode="enforce")
@@ -901,23 +902,24 @@ class TestGateG2PrivateGatewayAndFailover(unittest.TestCase):
         finally:
             srv.stop()
 
-        # Real UDS 0o600 socket test
-        with tempfile.TemporaryDirectory() as td:
-            os.chmod(td, 0o700)
-            uds_path = os.path.join(td, "gw.sock")
-            srv_uds = gateway_v2.PrivateGatewayV2Server(disp, uds_path=uds_path)
-            srv_uds.start()
-            try:
-                mode = stat.S_IMODE(os.lstat(uds_path).st_mode)
-                self.assertEqual(mode, 0o600)
-                st, _h, body = _send_raw_http_uds(
-                    uds_path,
-                    b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-                )
-                self.assertEqual(st, 200)
-                self.assertEqual(json.loads(body)["status"], "healthy")
-            finally:
-                srv_uds.stop()
+        # Real UDS 0o600 socket test (POSIX only)
+        if hasattr(socket, "AF_UNIX") and sys.platform != "win32":
+            with tempfile.TemporaryDirectory() as td:
+                os.chmod(td, 0o700)
+                uds_path = os.path.join(td, "gw.sock")
+                srv_uds = gateway_v2.PrivateGatewayV2Server(disp, uds_path=uds_path)
+                srv_uds.start()
+                try:
+                    mode = stat.S_IMODE(os.lstat(uds_path).st_mode)
+                    self.assertEqual(mode, 0o600)
+                    st, _h, body = _send_raw_http_uds(
+                        uds_path,
+                        b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+                    )
+                    self.assertEqual(st, 200)
+                    self.assertEqual(json.loads(body)["status"], "healthy")
+                finally:
+                    srv_uds.stop()
 
     def test_failover_pre_first_byte_and_no_failover_post_first_byte(self):
         budget_calls = []
@@ -1292,7 +1294,9 @@ class TestGateG2PrivateGatewayAndFailover(unittest.TestCase):
             finally:
                 srv_v6.stop()
 
-        # UDS symlinked parent directory rejected + second server refuses to unlink live socket
+        # UDS symlinked parent directory rejected + second server refuses to unlink live socket (POSIX only)
+        if not hasattr(socket, "AF_UNIX") or sys.platform == "win32":
+            return
         with tempfile.TemporaryDirectory() as td:
             real_dir = os.path.join(os.path.realpath(td), "real")
             os.mkdir(real_dir)

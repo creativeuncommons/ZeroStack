@@ -23,5 +23,6 @@ CMD ["python3", "-m", "zerostack.cli", "gateway", "serve", "--config-dir", "/etc
 
 FROM base AS enterprise
 USER root
-RUN python3 -m pip install --no-cache-dir "cryptography>=42.0" "psycopg[binary,pool]>=3.2"
+COPY deploy/requirements-enterprise.txt /tmp/requirements-enterprise.txt
+RUN python3 -m pip install --no-cache-dir -r /tmp/requirements-enterprise.txt && rm -f /tmp/requirements-enterprise.txt
 USER 10001:10001

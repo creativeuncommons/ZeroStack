@@ -2,7 +2,7 @@ replicaCount: 1
 
 image:
   repository: ghcr.io/creativeuncommons/zerostack
-  tag: "2.1.0"
+  tag: "v2.1.0-enterprise"
   pullPolicy: IfNotPresent
 
 service:
@@ -31,6 +31,7 @@ resources:
     memory: 512Mi
 
 configDir: /etc/zerostack
+budgetDbPath: /var/lib/zerostack/budget.db
 existingSecretName: zerostack-runtime-secrets
 existingConfigMapName: ""
 
@@ -39,14 +40,17 @@ gatewayConfig:
   openaiAccountId: "${OPENAI_ACCOUNT_ID}"
   anthropicAccountId: "${ANTHROPIC_ACCOUNT_ID}"
   zdrAttestationRef: "${ZDR_ATTESTATION_REF}"
+  verifiedAtMs: 1767225600000
+  expiresAtMs: 1830297600000
   approvedProviderCidrs:
     - "${APPROVED_PROVIDER_CIDR}"
   ipFamily: "any"
 
 otelSidecar:
   enabled: true
-  image: otel/opentelemetry-collector-contrib:0.114.0
+  image: otel/opentelemetry-collector-contrib:0.120.0
   endpointPort: 4318
+  externalOtlpEndpoint: ""
 
 networkPolicy:
   enabled: true
