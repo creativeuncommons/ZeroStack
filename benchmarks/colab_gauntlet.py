@@ -1391,7 +1391,10 @@ def _pg_worker_distinct(
     from ecosystem_loader import agenttrace as at, zeroloop as zl
 
     if pg_dsn:
-        pg_mod = importlib.import_module("psycopg2")
+        try:
+            pg_mod = importlib.import_module("psycopg")
+        except ImportError:
+            pg_mod = importlib.import_module("psycopg2")
         conn_fn = lambda: pg_mod.connect(pg_dsn)
     else:
         assert fallback_db_path is not None
@@ -1434,7 +1437,10 @@ def _pg_worker_contention(
     from ecosystem_loader import zeroloop as zl
 
     if pg_dsn:
-        pg_mod = importlib.import_module("psycopg2")
+        try:
+            pg_mod = importlib.import_module("psycopg")
+        except ImportError:
+            pg_mod = importlib.import_module("psycopg2")
         conn_fn = lambda: pg_mod.connect(pg_dsn)
     else:
         assert fallback_db_path is not None
@@ -1471,7 +1477,10 @@ def run_axis6_postgres(postgres_dsn: Optional[str], procs: int, steps_per_proc: 
     t0 = time.perf_counter()
 
     if postgres_dsn:
-        pg_mod = importlib.import_module("psycopg2")
+        try:
+            pg_mod = importlib.import_module("psycopg")
+        except ImportError:
+            pg_mod = importlib.import_module("psycopg2")
         coord_conn_fn = lambda: pg_mod.connect(postgres_dsn)
     else:
         assert fallback_db is not None

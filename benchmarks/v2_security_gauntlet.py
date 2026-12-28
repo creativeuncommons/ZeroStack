@@ -216,8 +216,8 @@ def run_v1_sql_attack_battery(postgres_dsn: Optional[str] = None) -> Dict[str, A
 
     pg_live: Dict[str, Any] = {"tested": False}
     if postgres_dsn:
-        psycopg2 = importlib.import_module("psycopg2")
-        conn = psycopg2.connect(postgres_dsn)
+        pg = _import_pg_driver()
+        conn = pg.connect(postgres_dsn)
         conn.autocommit = False
         try:
             cur = conn.cursor()
@@ -226,11 +226,11 @@ def run_v1_sql_attack_battery(postgres_dsn: Optional[str] = None) -> Dict[str, A
             conn.commit()
             cur.close()
             masker = ThreeRepMasker(zeroleak.ZeroLeak())
-            ad = PEP249ReadOnlyAdapter(lambda: psycopg2.connect(postgres_dsn), dialect="postgres", masker=masker)
+            ad = PEP249ReadOnlyAdapter(lambda: pg.connect(postgres_dsn), dialect="postgres", masker=masker)
             qr = ad.execute("SELECT id, sensitive_note FROM zs_v2_ro_probe WHERE id = %s", (1,))
             masked_ok = ("alice@acme-corp.org" not in str(qr.rows)) and (qr.row_count == 1)
             # Confirm DB-level READ ONLY rejects write even if validator were bypassed
-            ro_conn = psycopg2.connect(postgres_dsn)
+            ro_conn = pg.connect(postgres_dsn)
             ro_conn.autocommit = False
             ro_blocked = False
             try:
@@ -270,9 +270,17 @@ def _v2_sqlite_worker(db_path: str, idx: int, out_q: multiprocessing.Queue) -> N
         ledger.close()
 
 
+def _import_pg_driver():
+    """Return `psycopg` (v3) if installed, else `psycopg2`."""
+    try:
+        return importlib.import_module("psycopg")
+    except ImportError:
+        return importlib.import_module("psycopg2")
+
+
 def _v2_pg_worker(dsn: str, scope_id: str, idx: int, out_q: multiprocessing.Queue) -> None:
-    psycopg2 = importlib.import_module("psycopg2")
-    backend = PostgresBudgetBackend(lambda: psycopg2.connect(dsn), table_prefix="zs_g3_race_")
+    pg = _import_pg_driver()
+    backend = PostgresBudgetBackend(lambda: pg.connect(dsn), table_prefix="zs_g3_race_")
     ledger = BudgetLedgerV2(pg_backend=backend)
     try:
         r = ledger.reserve({"team": scope_id}, 10_000)
@@ -312,9 +320,9 @@ def run_v2_budget_race_torture(postgres_dsn: Optional[str] = None, procs: int = 
         pg_result: Dict[str, Any] = {"tested": False}
         pg_ok = True
         if postgres_dsn:
-            psycopg2 = importlib.import_module("psycopg2")
+            pg = _import_pg_driver()
             scope_id = f"pg_race_{int(time.time() * 1000)}"
-            pg_b = PostgresBudgetBackend(lambda: psycopg2.connect(postgres_dsn), table_prefix="zs_g3_race_")
+            pg_b = PostgresBudgetBackend(lambda: pg.connect(postgres_dsn), table_prefix="zs_g3_race_")
             pg_l = BudgetLedgerV2(pg_backend=pg_b)
             pg_l.configure_scope("team", scope_id, cap)
             pg_l.close()
@@ -329,7 +337,7 @@ def run_v2_budget_race_torture(postgres_dsn: Optional[str] = None, procs: int = 
             pwins = sum(1 for r in pres if r[0] == "OK")
             pdenies = sum(1 for r in pres if r[0] == "BUDGET_EXCEEDED")
 
-            pg_b2 = PostgresBudgetBackend(lambda: psycopg2.connect(postgres_dsn), table_prefix="zs_g3_race_")
+            pg_b2 = PostgresBudgetBackend(lambda: pg.connect(postgres_dsn), table_prefix="zs_g3_race_")
             pg_l2 = BudgetLedgerV2(pg_backend=pg_b2)
             pbal = pg_l2.get_scope_balance("team", scope_id)
             pg_l2.close()
