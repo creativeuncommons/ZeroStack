@@ -388,39 +388,47 @@ def bench_tier3_postgres_pool(postgres_dsn: str, workers_list: List[int] | None 
     led_b = BudgetLedgerV2(pg_backend=be_b)
     led_a.configure_scope("org", multi_inst_scope, 500_000_000)
     try:
-        def _work_multi(idx: int) -> Tuple[List[float], int]:
+        def _work_multi(idx: int) -> Tuple[List[float], Dict[str, int]]:
             led = led_a if (idx % 2 == 0) else led_b
             lits: List[float] = []
-            err_c = 0
-            for _ in range(12):
+            errs: Dict[str, int] = {}
+            for j in range(12):
                 t0_m = time.perf_counter()
                 try:
-                    rr = led.reserve({"org": multi_inst_scope}, 50)
+                    rr = led.reserve(
+                        {"org": multi_inst_scope},
+                        50,
+                        idempotency_key=f"{multi_inst_scope}_w{idx}_j{j}",
+                    )
                     if rr.reservation_id:
-                        led.mark_dispatched(rr.reservation_id)
+                        led.mark_dispatched(rr.reservation_id, audit_intent={"op": "pg_multi"})
                         led.settle(rr.reservation_id, 50)
                         lits.append((time.perf_counter() - t0_m) * 1000.0)
                     else:
-                        err_c += 1
-                except Exception:
-                    err_c += 1
-            return lits, err_c
+                        errs["EMPTY_RESERVATION_ID"] = errs.get("EMPTY_RESERVATION_ID", 0) + 1
+                except Exception as exc:
+                    key = f"{type(exc).__name__}:{getattr(exc, 'code', '')}"
+                    errs[key] = errs.get(key, 0) + 1
+            return lits, errs
 
         tm0 = time.perf_counter()
         all_multi_lits: List[float] = []
-        total_err = 0
+        merged_multi_errs: Dict[str, int] = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
-            for l_chunk, e_cnt in ex.map(_work_multi, range(16)):
+            for l_chunk, e_map in ex.map(_work_multi, range(16)):
                 all_multi_lits.extend(l_chunk)
-                total_err += e_cnt
+                for k, v in e_map.items():
+                    merged_multi_errs[k] = merged_multi_errs.get(k, 0) + v
         m_el = max(time.perf_counter() - tm0, 1e-6)
         total_ok = len(all_multi_lits)
+        total_err = sum(merged_multi_errs.values())
         mbal = led_a.get_scope_balance("org", multi_inst_scope)
         m_conserved = (mbal["committed_micro_usd"] == total_ok * 50 and mbal["reserved_micro_usd"] == 0)
         mst = _stats_ms(all_multi_lits)
         mst["attempted"] = 16 * 12
         mst["ops_per_sec"] = round(total_ok / m_el, 1)
         mst["errors"] = total_err
+        mst["error_classes"] = merged_multi_errs
         mst["conserved"] = m_conserved
         mst["pool_a_stats"] = be_a.get_pool_stats()
         mst["pool_b_stats"] = be_b.get_pool_stats()
@@ -748,15 +756,18 @@ def render_markdown(receipt: Dict[str, Any]) -> str:
         if k in t3d:
             s = t3d[k]
             lines.append(f"| SQLite WAL Budget (3 TX/op, coord) | {w} | {s['n']} | {s['p50_ms']:.3f} | {s['p90_ms']:.3f} | {s['p95_ms']:.3f} | {s['p99_ms']:.3f} | {s['ops_per_sec']:.1f} | {s['errors']} |")
+    def _f3(v: Any) -> str:
+        return f"{v:.3f}" if isinstance(v, (int, float)) else "-"
+
     if t3pg:
         for w in (1, 8, 32, 64):
             k = f"workers_{w}"
             if k in t3pg:
                 s = t3pg[k]
-                lines.append(f"| Pooled PostgreSQL Budget (3 TX/op) | {w} | {s['n']} | {s['p50_ms']:.3f} | {s['p90_ms']:.3f} | {s['p95_ms']:.3f} | {s['p99_ms']:.3f} | {s['ops_per_sec']:.1f} | {s['errors']} |")
+                lines.append(f"| Pooled PostgreSQL Budget (3 TX/op) | {w} | {s['n']} | {_f3(s['p50_ms'])} | {_f3(s['p90_ms'])} | {_f3(s['p95_ms'])} | {_f3(s['p99_ms'])} | {s['ops_per_sec']:.1f} | {s['errors']} |")
         if "multi_instance_2x16" in t3pg:
             m = t3pg["multi_instance_2x16"]
-            lines.append(f"| Pooled PG Multi-Instance (2×16 pools) | 16 | {m['n']} | {m['p50_ms']:.3f} | {m['p90_ms']:.3f} | {m['p95_ms']:.3f} | {m['p99_ms']:.3f} | {m['ops_per_sec']:.1f} | {m['errors']} |")
+            lines.append(f"| Pooled PG Multi-Instance (2×16 pools) | 16 | {m['n']} | {_f3(m['p50_ms'])} | {_f3(m['p90_ms'])} | {_f3(m['p95_ms'])} | {_f3(m['p99_ms'])} | {m['ops_per_sec']:.1f} | {m['errors']} |")
         if "pool_timeout_recovery" in t3pg:
             pt = t3pg["pool_timeout_recovery"]
             lines.append(f"| PG `POOL_TIMEOUT` Saturation & Recovery | 2 | {pt['n']} | - | - | - | - | - | {pt['errors']} |")
