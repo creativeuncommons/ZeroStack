@@ -1,6 +1,6 @@
 # ZeroStack Harness Integration Guide (Solo & Enterprise)
 
-Copy-paste recipes for integrating **ZeroStack `v2.0.0`** (or just 1–2 standalone pillars) into major **commercial coding harnesses**, **open-source agent frameworks**, and **MCP clients**.
+Copy-paste recipes for integrating **ZeroStack `v2.1.0`** (or just 1–2 standalone pillars) into major **commercial coding harnesses**, **open-source agent frameworks**, and **MCP clients**.
 
 > **Turnkey Streaming Proxy & 1-Command Setup (`v2.1.0` GA):** `HyperGate` ships native **incremental chunked SSE** (`Transfer-Encoding: chunked`, `request_stream()`, `make_pinned_sse_stream_transport`) with fail-closed `EgressPolicy` IP pinning, OpenAI `[DONE]` / Anthropic `event:` typing, `/v1/messages?beta=true` (Claude Code), `/v1/responses` (Codex CLI), and split-chunk `StructuredStreamUnmasker` reassembly. Native provider auth covers **AWS Bedrock SigV4 + binary event-stream**, **Azure OpenAI**, and **Google Vertex AI OAuth2**. Start the gateway with `python3 -m zerostack.cli gateway serve --config-dir ./zerostack-config` (refuses non-loopback binds unless `--bind-container` + auth enabled; `--validate-only --json` for CI/preflight). Generate ready-to-use hook configs in one command via `zeroguard setup --harness <antigravity|claude|codex|hermes|cursor> --dir "$PWD"` (now available in **both** Python and compiled Rust `zeroguard-rs`).
 
