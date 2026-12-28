@@ -65,11 +65,12 @@ jobs:
           submodules: recursive
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
-      - name: Test zeroguard-rs, zeromcp-rs, zeroleak-rs
+      - name: Test zeroguard-rs, zeromcp-rs, zeroleak-rs & verify offline SBOM
         run: |
           cargo test --locked --manifest-path packages/ZeroGuard/zeroguard-rs/Cargo.toml
           cargo test --locked --manifest-path packages/ZeroMCP/zeromcp-rs/Cargo.toml
           cargo test --locked --manifest-path packages/ZeroLeak/zeroleak-rs/Cargo.toml
+          python3 scripts/generate_sbom.py --version 2.1.0 --out-dir /tmp/zs_sbom_ci
 
   wheel-smoke:
     name: Single-Wheel Clean Venv Smoke Test
