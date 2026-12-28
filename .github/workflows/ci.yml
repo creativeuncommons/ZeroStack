@@ -149,7 +149,7 @@ jobs:
             if curl -sf http://127.0.0.1:8787/health >/dev/null; then break; fi
             sleep 2
           done
-          curl -sf http://127.0.0.1:8787/health | grep -q 'ok'
+          curl -sf http://127.0.0.1:8787/health | grep -q 'healthy'
           STATUS=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8787/v1/chat/completions -H 'Content-Type: application/json' -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hi"}]}')
           echo "Unauth POST status: $STATUS"
           test "$STATUS" = "401"

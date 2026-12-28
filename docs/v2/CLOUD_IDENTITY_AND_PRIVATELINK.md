@@ -37,7 +37,7 @@ Secret-free configuration templates for wiring **ZeroStack `v2.1.0`** into enter
     "external_idp": {
       "allowed_algs": ["RS256"],
       "iss": "https://login.microsoftonline.com/${ENTRA_TENANT_ID}/v2.0",
-      "aud": "api://${ZEROSTACK_ENTRA_APP_ID}",
+      "aud": "${ZEROSTACK_ENTRA_CLIENT_ID}",
       "tenant_id": "${ENTRA_TENANT_ID}",
       "jwks_url": "https://login.microsoftonline.com/${ENTRA_TENANT_ID}/discovery/v2.0/keys",
       "require_delegated_user": true
@@ -45,6 +45,8 @@ Secret-free configuration templates for wiring **ZeroStack `v2.1.0`** into enter
   }
 }
 ```
+
+> **Entra v2.0 `aud` Note:** For Entra ID **v2.0** access tokens, `aud` is normally the bare application (client) ID GUID (`${ZEROSTACK_ENTRA_CLIENT_ID}`), whereas v1.0 tokens may emit `api://${ZEROSTACK_ENTRA_APP_ID}`. Match `aud` exactly to your configured App Registration `accessTokenAcceptedVersion` (`2`).
 
 > **Fail-Closed Group Semantics:** Keep `absent_groups_means_empty: false` so tokens missing an expected `groups` claim (e.g., Entra group overage) never silently downgrade to empty-set bypasses or default-allow behavior.
 

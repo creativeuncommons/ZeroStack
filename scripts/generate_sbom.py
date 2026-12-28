@@ -30,10 +30,16 @@ from typing import Any, Dict, List, Set, Tuple
 SUITE_ROOT = Path(__file__).resolve().parent.parent
 PROJECTS_ROOT = SUITE_ROOT.parent
 
+
+def _resolve_crate_toml(repo: str, crate: str) -> Path:
+    sub = SUITE_ROOT / "packages" / repo / crate / "Cargo.toml"
+    return sub if sub.exists() else (PROJECTS_ROOT / repo / crate / "Cargo.toml")
+
+
 RUST_CRATES: Tuple[Tuple[str, Path], ...] = (
-    ("zeroguard-rs", PROJECTS_ROOT / "ZeroGuard" / "zeroguard-rs" / "Cargo.toml"),
-    ("zeromcp-rs", PROJECTS_ROOT / "ZeroMCP" / "zeromcp-rs" / "Cargo.toml"),
-    ("zeroleak-rs", PROJECTS_ROOT / "ZeroLeak" / "zeroleak-rs" / "Cargo.toml"),
+    ("zeroguard-rs", _resolve_crate_toml("ZeroGuard", "zeroguard-rs")),
+    ("zeromcp-rs", _resolve_crate_toml("ZeroMCP", "zeromcp-rs")),
+    ("zeroleak-rs", _resolve_crate_toml("ZeroLeak", "zeroleak-rs")),
 )
 
 PYTHON_PACKAGES: Tuple[Tuple[str, str, str], ...] = (

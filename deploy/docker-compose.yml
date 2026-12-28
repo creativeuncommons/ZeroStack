@@ -20,8 +20,8 @@ services:
       ZDR_ATTESTATION_REF: "${ZDR_ATTESTATION_REF}"
       APPROVED_PROVIDER_CIDR: "${APPROVED_PROVIDER_CIDR}"
       TENANT_ID: "${TENANT_ID}"
-      ZEROMCP_AUTH_SECRET: "${ZEROMCP_AUTH_SECRET}"
-      ZEROSTACK_POSTGRES_DSN: "postgresql://${POSTGRES_USER:-zerostack}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-zerostack}"
+      ZEROMCP_AUTH_SECRET: "${ZEROMCP_AUTH_SECRET:?ZEROMCP_AUTH_SECRET is required}"
+      ZEROSTACK_POSTGRES_DSN: "postgresql://${POSTGRES_USER:-zerostack}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-zerostack}"
     volumes:
       - "${ZEROSTACK_CONFIG_DIR:-./config}:/etc/zerostack:ro"
       - zerostack-state:/var/lib/zerostack
@@ -48,7 +48,7 @@ services:
     environment:
       POSTGRES_DB: "${POSTGRES_DB:-zerostack}"
       POSTGRES_USER: "${POSTGRES_USER:-zerostack}"
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - pg-data:/var/lib/postgresql/data
