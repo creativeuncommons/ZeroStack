@@ -126,7 +126,9 @@ jobs:
         run: |
           docker build --target base -f deploy/Dockerfile -t zerostack:ci-base .
           mkdir -p /tmp/zs_cfg
-          python3 -m zerostack.cli init --level 1 --dir /tmp/zs_cfg
+          python3 -m zerostack.cli init --level 1 --dir /tmp/zs_cfg --group-readable
+          chmod 755 /tmp/zs_cfg
+          chmod 644 /tmp/zs_cfg/*
           cat <<'EOF' > /tmp/zs.env
           OPENAI_API_KEY=sk-ci-placeholder
           ANTHROPIC_API_KEY=sk-ant-ci-placeholder
@@ -142,7 +144,7 @@ jobs:
           ZEROSTACK_CONFIG_DIR=/tmp/zs_cfg
           EOF
           docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml up -d --build
-          trap 'docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml down -v; rm -rf /tmp/zs_cfg /tmp/zs.env' EXIT
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "=== GATEWAY LOGS ==="; docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml logs zerostack-gateway || true; fi; docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml down -v; rm -rf /tmp/zs_cfg /tmp/zs.env' EXIT
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:8787/health >/dev/null; then break; fi
             sleep 2

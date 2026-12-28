@@ -475,10 +475,14 @@ class TestG4SBOMAndZeroDeps(unittest.TestCase):
     def test_g4_modules_zero_third_party_imports(self):
         stdlib = set(getattr(sys, "stdlib_module_names", set())) | {"__future__"}
         allowed_local = {"ecosystem_loader", "zeromcp", "zeromcp_jcs", "zeroleak_v2", "budget_v2", "enterprise_sql_connector", "zerostack"}
+        def _pfile(repo: str, *parts: str) -> Path:
+            sub = SUITE_DIR / "packages" / repo / Path(*parts)
+            return sub if sub.exists() else (PROJECTS_DIR / repo / Path(*parts))
+
         targets = [
-            PROJECTS_DIR / "ZeroLoop" / "zeroloop-py" / "audit_outbox_v2.py",
-            PROJECTS_DIR / "AgentTrace" / "agenttrace-py" / "otlp_exporter_v2.py",
-            PROJECTS_DIR / "HyperGate" / "hypergate-py" / "ast_code_graph.py",
+            _pfile("ZeroLoop", "zeroloop-py", "audit_outbox_v2.py"),
+            _pfile("AgentTrace", "agenttrace-py", "otlp_exporter_v2.py"),
+            _pfile("HyperGate", "hypergate-py", "ast_code_graph.py"),
             SUITE_DIR / "zerostack" / "golden_eval.py",
             SUITE_DIR / "scripts" / "generate_sbom.py",
         ]

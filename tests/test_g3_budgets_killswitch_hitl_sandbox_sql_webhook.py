@@ -840,14 +840,17 @@ class GateG3TestSuite(unittest.TestCase):
             self.assertFalse(c2.apply_envelope(tampered).accepted)
 
     def test_zero_third_party_imports_in_g3_modules(self):
-        root = SUITE_DIR.parent
+        def _pfile(repo: str, *parts: str) -> Path:
+            sub = SUITE_DIR / "packages" / repo / Path(*parts)
+            return sub if sub.exists() else (SUITE_DIR.parent / repo / Path(*parts))
+
         g3_files = [
-            root / "HyperGate" / "hypergate-py" / "budget_v2.py",
-            root / "HyperGate" / "hypergate-py" / "webhook_worker_v2.py",
-            root / "ZeroGuard" / "zeroguard-py" / "killswitch_v2.py",
-            root / "ZeroGuard" / "zeroguard-py" / "sandbox_v2.py",
-            root / "ZeroMCP" / "zeromcp-py" / "enterprise_sql_connector.py",
-            root / "ZeroMCP" / "zeromcp-py" / "solo_local_pack.py",
+            _pfile("HyperGate", "hypergate-py", "budget_v2.py"),
+            _pfile("HyperGate", "hypergate-py", "webhook_worker_v2.py"),
+            _pfile("ZeroGuard", "zeroguard-py", "killswitch_v2.py"),
+            _pfile("ZeroGuard", "zeroguard-py", "sandbox_v2.py"),
+            _pfile("ZeroMCP", "zeromcp-py", "enterprise_sql_connector.py"),
+            _pfile("ZeroMCP", "zeromcp-py", "solo_local_pack.py"),
             SUITE_DIR / "zerostack" / "hitl_runtime.py",
         ]
         allowed_local = {

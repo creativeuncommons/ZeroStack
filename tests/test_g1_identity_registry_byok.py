@@ -2673,10 +2673,14 @@ class TestGateG1RuntimeContracts(unittest.TestCase):
             "zeroguard",
             "zerostack",
         }
+        def _pillar_file(repo: str, *parts: str) -> Path:
+            sub = REPO_ROOT / "packages" / repo / Path(*parts)
+            return sub if sub.exists() else (REPO_ROOT.parent / repo / Path(*parts))
+
         files = [
-            REPO_ROOT.parent / "ZeroMCP" / "zeromcp-py" / "zeromcp_jcs.py",
-            REPO_ROOT.parent / "ZeroMCP" / "zeromcp-py" / "zeromcp_identity.py",
-            REPO_ROOT.parent / "ZeroMCP" / "zeromcp-py" / "zeromcp_registry.py",
+            _pillar_file("ZeroMCP", "zeromcp-py", "zeromcp_jcs.py"),
+            _pillar_file("ZeroMCP", "zeromcp-py", "zeromcp_identity.py"),
+            _pillar_file("ZeroMCP", "zeromcp-py", "zeromcp_registry.py"),
             REPO_ROOT / "zerostack" / "byok.py",
             REPO_ROOT / "zerostack" / "enforcement.py",
         ]

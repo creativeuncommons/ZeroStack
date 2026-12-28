@@ -1473,11 +1473,15 @@ class TestGateG2SharedVectorsAndZeroDeps(unittest.TestCase):
             "zeromcp_jcs",
             "zeromcp_identity",
         }
+        def _pfile(repo: str, *parts: str) -> Path:
+            sub = SUITE_ROOT / "packages" / repo / Path(*parts)
+            return sub if sub.exists() else (SUITE_ROOT.parent / repo / Path(*parts))
+
         paths = [
-            SUITE_ROOT.parent / "ZeroLeak" / "zeroleak-py" / "zeroleak_v2.py",
-            SUITE_ROOT.parent / "HyperGate" / "hypergate-py" / "retention_policy.py",
-            SUITE_ROOT.parent / "HyperGate" / "hypergate-py" / "egress_policy.py",
-            SUITE_ROOT.parent / "HyperGate" / "hypergate-py" / "gateway_v2.py",
+            _pfile("ZeroLeak", "zeroleak-py", "zeroleak_v2.py"),
+            _pfile("HyperGate", "hypergate-py", "retention_policy.py"),
+            _pfile("HyperGate", "hypergate-py", "egress_policy.py"),
+            _pfile("HyperGate", "hypergate-py", "gateway_v2.py"),
         ]
         for path in paths:
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
