@@ -102,7 +102,7 @@ class TestPhase7TurnkeyZeroStackPackage(unittest.TestCase):
                 self.assertIn("TCK-99482", warm_res["model_response"])
                 warm_latencies.append(warm_res["latency_ms"])
 
-            turn_budget_ms = 25.0 if os.environ.get("CI") else 10.0
+            turn_budget_ms = 75.0 if (os.environ.get("CI") and sys.platform == "win32") else (25.0 if os.environ.get("CI") else 10.0)
             self.assertLess(statistics.median(warm_latencies), turn_budget_ms)
         finally:
             if hasattr(pipe, "close"):

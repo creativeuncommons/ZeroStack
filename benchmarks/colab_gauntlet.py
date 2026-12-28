@@ -104,22 +104,35 @@ def _count_open_fds() -> int:
 
 def _get_git_provenance() -> Dict[str, Any]:
     sha = os.environ.get("ZEROSTACK_GIT_SHA", "").strip()
-    dirty: Optional[bool] = None
+    env_dirty = os.environ.get("ZEROSTACK_GIT_DIRTY", "").strip().lower()
+    dirty: Optional[bool] = (
+        True if env_dirty == "true" else (False if env_dirty == "false" else None)
+    )
     submodules: Dict[str, str] = {}
+    env_subs = os.environ.get("ZEROSTACK_SUBMODULE_SHAS", "").strip()
+    if env_subs:
+        try:
+            parsed = json.loads(env_subs)
+            if isinstance(parsed, dict):
+                submodules = {str(k): str(v) for k, v in parsed.items()}
+        except Exception:
+            pass
     try:
         if not sha:
             r = subprocess.run(["git", "-C", str(SUITE_ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5)
             if r.returncode == 0 and r.stdout.strip():
                 sha = r.stdout.strip()
-        ds = subprocess.run(["git", "-C", str(SUITE_ROOT), "status", "--porcelain"], capture_output=True, text=True, timeout=5)
-        if ds.returncode == 0:
-            dirty = bool(ds.stdout.strip())
-        sm = subprocess.run(["git", "-C", str(SUITE_ROOT), "submodule", "status"], capture_output=True, text=True, timeout=5)
-        if sm.returncode == 0:
-            for line in sm.stdout.splitlines():
-                parts = line.strip().lstrip("+-U").split()
-                if len(parts) >= 2:
-                    submodules[parts[1]] = parts[0][:12]
+        if dirty is None:
+            ds = subprocess.run(["git", "-C", str(SUITE_ROOT), "status", "--porcelain"], capture_output=True, text=True, timeout=5)
+            if ds.returncode == 0:
+                dirty = bool(ds.stdout.strip())
+        if not submodules:
+            sm = subprocess.run(["git", "-C", str(SUITE_ROOT), "submodule", "status"], capture_output=True, text=True, timeout=5)
+            if sm.returncode == 0:
+                for line in sm.stdout.splitlines():
+                    parts = line.strip().lstrip("+-U").split()
+                    if len(parts) >= 2:
+                        submodules[parts[1]] = parts[0][:12]
     except Exception:
         pass
     return {

@@ -669,23 +669,36 @@ def main() -> int:
         for s in t3["sqlite_wal_budget_3tx"].values()
     ) and pg_ok
     git_sha = os.environ.get("ZEROSTACK_GIT_SHA", "").strip()
-    git_dirty: Optional[bool] = None
+    env_dirty = os.environ.get("ZEROSTACK_GIT_DIRTY", "").strip().lower()
+    git_dirty: Optional[bool] = (
+        True if env_dirty == "true" else (False if env_dirty == "false" else None)
+    )
     submodule_shas: Dict[str, str] = {}
+    env_subs = os.environ.get("ZEROSTACK_SUBMODULE_SHAS", "").strip()
+    if env_subs:
+        try:
+            parsed = json.loads(env_subs)
+            if isinstance(parsed, dict):
+                submodule_shas = {str(k): str(v) for k, v in parsed.items()}
+        except Exception:
+            pass
     try:
         import subprocess as _sp
         if not git_sha:
             r = _sp.run(["git", "-C", str(SUITE_ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5)
             if r.returncode == 0 and r.stdout.strip():
                 git_sha = r.stdout.strip()
-        ds = _sp.run(["git", "-C", str(SUITE_ROOT), "status", "--porcelain"], capture_output=True, text=True, timeout=5)
-        if ds.returncode == 0:
-            git_dirty = bool(ds.stdout.strip())
-        sm = _sp.run(["git", "-C", str(SUITE_ROOT), "submodule", "status"], capture_output=True, text=True, timeout=5)
-        if sm.returncode == 0:
-            for line in sm.stdout.splitlines():
-                parts = line.strip().lstrip("+-U").split()
-                if len(parts) >= 2:
-                    submodule_shas[parts[1]] = parts[0][:12]
+        if git_dirty is None:
+            ds = _sp.run(["git", "-C", str(SUITE_ROOT), "status", "--porcelain"], capture_output=True, text=True, timeout=5)
+            if ds.returncode == 0:
+                git_dirty = bool(ds.stdout.strip())
+        if not submodule_shas:
+            sm = _sp.run(["git", "-C", str(SUITE_ROOT), "submodule", "status"], capture_output=True, text=True, timeout=5)
+            if sm.returncode == 0:
+                for line in sm.stdout.splitlines():
+                    parts = line.strip().lstrip("+-U").split()
+                    if len(parts) >= 2:
+                        submodule_shas[parts[1]] = parts[0][:12]
     except Exception:
         pass
     receipt = {

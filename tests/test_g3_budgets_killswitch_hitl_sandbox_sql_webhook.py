@@ -827,17 +827,25 @@ class GateG3TestSuite(unittest.TestCase):
             wall = [50_000]
             ctrl = KillswitchController(TEST_KEY, "hw1", lease_duration_ms=5_000, clock_ms=lambda: wall[0])
             c1 = KillswitchClient({"hw1": TEST_KEY}, wall_clock_ms=lambda: wall[0], high_water_db_path=hw_db, single_coordinator=True)
-            k_env, _ = ctrl.set_scope_state("global", "all", killed=True, reason="lockdown")
-            self.assertTrue(c1.apply_envelope(k_env).accepted)
-            # Restarted client loads active_killed=True -> MUST deny even health check!
-            c2 = KillswitchClient({"hw1": TEST_KEY}, wall_clock_ms=lambda: wall[0], high_water_db_path=hw_db, single_coordinator=True)
-            self.assertEqual(
-                c2.check({"global": "all"}, is_sensitive_or_mutating=False, is_authorized_health_check=True).error_code,
-                "KILLSWITCH_ACTIVE",
-            )
-            # Stale conflicting equal-gen rejected against persisted DB row
-            tampered = dict(k_env, payload=dict(k_env["payload"], active_killed=False))
-            self.assertFalse(c2.apply_envelope(tampered).accepted)
+            c2 = None
+            try:
+                k_env, _ = ctrl.set_scope_state("global", "all", killed=True, reason="lockdown")
+                self.assertTrue(c1.apply_envelope(k_env).accepted)
+                # Restarted client loads active_killed=True -> MUST deny even health check!
+                c2 = KillswitchClient({"hw1": TEST_KEY}, wall_clock_ms=lambda: wall[0], high_water_db_path=hw_db, single_coordinator=True)
+                self.assertEqual(
+                    c2.check({"global": "all"}, is_sensitive_or_mutating=False, is_authorized_health_check=True).error_code,
+                    "KILLSWITCH_ACTIVE",
+                )
+                # Stale conflicting equal-gen rejected against persisted DB row
+                tampered = dict(k_env, payload=dict(k_env["payload"], active_killed=False))
+                self.assertFalse(c2.apply_envelope(tampered).accepted)
+            finally:
+                c1.close()
+                if c2 is not None:
+                    c2.close()
+                if hasattr(ctrl, "close"):
+                    ctrl.close()
 
     def test_zero_third_party_imports_in_g3_modules(self):
         def _pfile(repo: str, *parts: str) -> Path:
@@ -1059,15 +1067,20 @@ class GateG3TestSuite(unittest.TestCase):
             hw = os.path.join(os.path.realpath(td), "hw_ren.db")
             ctrl = KillswitchController(TEST_KEY, "k1", lease_duration_ms=5_000, clock_ms=lambda: wall[0])
             c = KillswitchClient({"k1": TEST_KEY}, mono_clock_ms=lambda: mono[0], wall_clock_ms=lambda: wall[0], high_water_db_path=hw, single_coordinator=True)
-            hb1 = ctrl.issue_heartbeat("global", "all", lease_duration_ms=5_000)
-            c.apply_envelope(hb1)
-            wall[0] += 2_000
-            mono[0] += 2_000
-            hb2 = ctrl.issue_heartbeat("global", "all", lease_duration_ms=5_000)
-            self.assertTrue(c.apply_envelope(hb2, from_authority_heartbeat=True).lease_renewed)
-            # Verify persisted issued_at_ms actually advanced in ks_high_water!
-            row_iss = c._hw_conn.execute("SELECT issued_at_ms FROM ks_high_water WHERE scope_key='global:all'").fetchone()[0]
-            self.assertEqual(int(row_iss), 102_000)
+            try:
+                hb1 = ctrl.issue_heartbeat("global", "all", lease_duration_ms=5_000)
+                c.apply_envelope(hb1)
+                wall[0] += 2_000
+                mono[0] += 2_000
+                hb2 = ctrl.issue_heartbeat("global", "all", lease_duration_ms=5_000)
+                self.assertTrue(c.apply_envelope(hb2, from_authority_heartbeat=True).lease_renewed)
+                # Verify persisted issued_at_ms actually advanced in ks_high_water!
+                row_iss = c._hw_conn.execute("SELECT issued_at_ms FROM ks_high_water WHERE scope_key='global:all'").fetchone()[0]
+                self.assertEqual(int(row_iss), 102_000)
+            finally:
+                c.close()
+                if hasattr(ctrl, "close"):
+                    ctrl.close()
 
         # 7. P1-17, P1-18, P1-19, P1-20: Gateway raw stream caps, egress target check, lifecycle hooks, real HTTP SSE framing
         from gateway_v2 import GatewayV2Dispatcher, PrivateGatewayV2Server

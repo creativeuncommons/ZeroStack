@@ -78,14 +78,32 @@ def _load_session_name(default: str = "maya-g4") -> str:
     return default
 
 
-def _local_git_sha() -> str:
+def _local_git_provenance() -> dict:
+    zs_dist = WORKSPACE_ROOT / "dist_promoted" / "ZeroStack"
+    target = zs_dist if (zs_dist / ".git").exists() else SUITE_ROOT
+    sha = "unknown"
+    dirty = None
+    submodules = {}
     try:
-        r = subprocess.run(["git", "-C", str(SUITE_ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5)
+        r = subprocess.run(["git", "-C", str(target), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5)
         if r.returncode == 0 and r.stdout.strip():
-            return r.stdout.strip()
+            sha = r.stdout.strip()
+        ds = subprocess.run(["git", "-C", str(target), "status", "--porcelain"], capture_output=True, text=True, timeout=5)
+        if ds.returncode == 0:
+            dirty = bool(ds.stdout.strip())
+        sm = subprocess.run(["git", "-C", str(target), "submodule", "status"], capture_output=True, text=True, timeout=5)
+        if sm.returncode == 0:
+            for line in sm.stdout.splitlines():
+                parts = line.strip().lstrip("+-U").split()
+                if len(parts) >= 2:
+                    submodules[parts[1]] = parts[0][:12]
     except Exception:
         pass
-    return "unknown"
+    return {"git_sha": sha, "git_dirty": dirty, "submodule_shas": submodules}
+
+
+def _local_git_sha() -> str:
+    return str(_local_git_provenance()["git_sha"])
 
 
 def _default_model_for_gpu(gpu: str) -> str:
@@ -351,9 +369,12 @@ PGPASSWORD=zerostack psql -h 127.0.0.1 -U zerostack -d zerostack_test -c "SELECT
 """
             pg_flag = "--postgres-dsn postgresql://zerostack:zerostack@127.0.0.1:5432/zerostack_test"
 
+        prov = _local_git_provenance()
         remote_script = f"""set -u
 export PATH="$HOME/.cargo/bin:$PATH"
-export ZEROSTACK_GIT_SHA={shlex.quote(_local_git_sha())}
+export ZEROSTACK_GIT_SHA={shlex.quote(prov["git_sha"])}
+export ZEROSTACK_GIT_DIRTY={shlex.quote(str(prov["git_dirty"]).lower())}
+export ZEROSTACK_SUBMODULE_SHAS={shlex.quote(json.dumps(prov["submodule_shas"]))}
 OVERALL_RC=0
 {llm_setup}
 {pg_setup}
