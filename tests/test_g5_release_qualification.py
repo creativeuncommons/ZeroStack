@@ -54,7 +54,7 @@ from zeromcp_jcs import jcs_sha256
 
 class TestG5ReleaseQualification(unittest.TestCase):
     def test_version_is_2_0_0(self) -> None:
-        self.assertEqual(zerostack.__version__, "2.0.0")
+        self.assertEqual(zerostack.__version__, "2.1.0")
 
     def test_arb_report_7_states_and_expiry_rules(self) -> None:
         self.assertEqual(
@@ -474,7 +474,7 @@ with ledger.atomic_tx() as tx:
         v = subprocess.run([sys.executable, cli, "version", "--json"], text=True, capture_output=True, timeout=15)
         self.assertEqual(v.returncode, 0)
         v_obj = json.loads(v.stdout)
-        self.assertEqual(v_obj["version"], "2.0.0")
+        self.assertEqual(v_obj["version"], "2.1.0")
         self.assertEqual(v_obj["runtime_dependencies"], 0)
 
         d = subprocess.run([sys.executable, cli, "doctor", "--json"], text=True, capture_output=True, timeout=20)
@@ -552,7 +552,7 @@ with ledger.atomic_tx() as tx:
 
     def test_zero_third_party_imports_in_g5_modules(self) -> None:
         stdlib = set(sys.stdlib_module_names)
-        allowed_local = {"zeromcp_jcs", "ecosystem_loader", "zerostack"}
+        allowed_local = {"zeromcp_jcs", "zeromcp_identity", "ecosystem_loader", "zerostack"}
         targets = [
             SUITE_ROOT / "zerostack" / "arb_report.py",
             SUITE_ROOT / "zerostack" / "init_scaffold.py",

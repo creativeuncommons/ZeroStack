@@ -81,6 +81,16 @@ from gateway_v2 import (
     parse_sse_byte_stream,
     make_pinned_sse_stream_transport,
 )
+from cloud_auth import (
+    CloudAuthError,
+    sign_aws_sigv4_headers,
+    encode_aws_eventstream_frame,
+    parse_aws_eventstream_chunks,
+    validate_azure_api_version,
+    build_azure_openai_headers,
+    VertexOAuthTokenProvider,
+    build_provider_auth_headers,
+)
 
 # Gate G3 v2.0 re-exports (additive; preserves v1.1 API surface & __version__)
 from budget_v2 import (
@@ -209,7 +219,7 @@ from zerostack.migration_v2 import (
     rollback_v2_to_v1,
 )
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 __all__ = [
     "EnterpriseConfig",
     "ZeroStackPipeline",
@@ -259,6 +269,14 @@ __all__ = [
     "PrivateGatewayV2Server",
     "parse_sse_byte_stream",
     "make_pinned_sse_stream_transport",
+    "CloudAuthError",
+    "sign_aws_sigv4_headers",
+    "encode_aws_eventstream_frame",
+    "parse_aws_eventstream_chunks",
+    "validate_azure_api_version",
+    "build_azure_openai_headers",
+    "VertexOAuthTokenProvider",
+    "build_provider_auth_headers",
     "BudgetError",
     "ReservationState",
     "BudgetReservation",

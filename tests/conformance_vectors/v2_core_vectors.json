@@ -1020,7 +1020,7 @@
         "expected_error": "TOKEN_ISS_TENANT_MISMATCH"
       },
       {
-        "id": "tok-external-scp-array-denied",
+        "id": "tok-external-scp-array-okta-allowed",
         "token_domain": "external_idp",
         "require_delegated_user": true,
         "header": {
@@ -1038,8 +1038,8 @@
           ],
           "exp": 1700002000
         },
-        "expected_decision": "DENY",
-        "expected_error": "INVALID_TOKEN_TYPE"
+        "expected_decision": "ALLOW",
+        "expected_error": null
       },
       {
         "id": "tok-external-app-only-invalid-oid-colon-denied",
@@ -1732,7 +1732,7 @@
         "expected_error": "SCOPE_DENIED"
       },
       {
-        "id": "pol-external-scp-array-rejected",
+        "id": "pol-external-scp-array-okta-allowed",
         "trust_domain": "external_idp",
         "claims": {
           "scp": [
@@ -1742,8 +1742,8 @@
         "required_scopes": [
           "data.read"
         ],
-        "expected_decision": "DENY",
-        "expected_error": "SCOPE_DENIED"
+        "expected_decision": "ALLOW",
+        "expected_error": null
       },
       {
         "id": "pol-internal-scope-and-scopes-allowed",

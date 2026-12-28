@@ -1,0 +1,83 @@
+{{- if not .Values.existingConfigMapName }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-zerostack-config
+  labels:
+    app.kubernetes.io/name: zerostack
+    app.kubernetes.io/instance: {{ .Release.Name }}
+data:
+  models.json: |
+    {
+      "schema_version": 1,
+      "aliases": {
+        "default": "gpt-4o-mini",
+        "claude": "claude-sonnet-4-20250514"
+      },
+      "pricing_micro_usd_per_1k": {
+        "gpt-4o-mini": {"input": 150, "output": 600},
+        "claude-sonnet-4-20250514": {"input": 3000, "output": 15000}
+      },
+      "openai_force_store_false": true
+    }
+  retention_policy.json: |
+    {
+      "schema_version": 1,
+      "strict_mode": true,
+      "routes": [
+        {
+          "route_id": "primary-openai",
+          "provider": "openai",
+          "protocol": "openai",
+          "endpoint": "/v1/chat/completions",
+          "upstream_url": "https://api.openai.com/v1/chat/completions",
+          "model": "gpt-4o-mini",
+          "region": "us",
+          "account_or_project": {{ .Values.gatewayConfig.openaiAccountId | quote }},
+          "owner": "platform-security",
+          "zdr_contractual_attestation_ref": {{ .Values.gatewayConfig.zdrAttestationRef | quote }},
+          "verified_at_ms": 1766793600000,
+          "expires_at_ms": 1798329600000,
+          "feature_eligibility": ["chat_completions", "streaming", "tools"]
+        }
+      ]
+    }
+  egress_policy.json: |
+    {
+      "schema_version": 1,
+      "default_action": "DENY",
+      "allow_redirects": false,
+      "ignore_env_proxies": true,
+      "ip_family": {{ .Values.gatewayConfig.ipFamily | quote }},
+      "rules": [
+        {
+          "allowed_hosts": ["api.openai.com", "api.anthropic.com"],
+          "allowed_ports": [443],
+          "allowed_cidrs": {{ .Values.gatewayConfig.approvedProviderCidrs | toJson }}
+        }
+      ]
+    }
+  identity_profile.json: |
+    {
+      "schema_version": 1,
+      "absent_groups_means_empty": false,
+      "trust_domains": {
+        "internal_zeromcp": {
+          "allowed_algs": ["HS256"],
+          "iss": "https://zeromcp.local",
+          "aud": "zeromcp-runtime",
+          "tenant_id": {{ .Values.gatewayConfig.tenantId | quote }},
+          "secret_env": "ZEROMCP_AUTH_SECRET"
+        }
+      }
+    }
+  budget_policy.json: |
+    {
+      "schema_version": 1,
+      "hard_ceiling": true,
+      "currency_unit": "micro_usd",
+      "scopes": {
+        "org_limit_micro_usd": "500000000"
+      }
+    }
+{{- end }}

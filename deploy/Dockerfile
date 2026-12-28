@@ -1,11 +1,13 @@
-FROM python:3.12-slim
+FROM python:3.12-slim AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app/packages/ZeroMCP/zeromcp-py:/app/packages/ZeroLeak/zeroleak-py:/app/packages/ZeroLoop/zeroloop-py:/app/packages/AgentTrace/agenttrace-py:/app/packages/ZeroGuard/zeroguard-py:/app/packages/HyperGate/hypergate-py:/app
 
 RUN groupadd --gid 10001 zerostack && \
-    useradd --uid 10001 --gid 10001 --home-dir /app --shell /usr/sbin/nologin zerostack
+    useradd --uid 10001 --gid 10001 --home-dir /app --shell /usr/sbin/nologin zerostack && \
+    mkdir -p /var/lib/zerostack /etc/zerostack && \
+    chown -R 10001:10001 /var/lib/zerostack /etc/zerostack
 
 WORKDIR /app
 COPY --chown=10001:10001 . /app/
@@ -17,4 +19,9 @@ EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD ["python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/health', timeout=3).read()"]
 
-CMD ["python3", "-m", "zerostack.cli", "gateway", "serve", "--config-dir", "/etc/zerostack", "--host", "127.0.0.1", "--port", "8787"]
+CMD ["python3", "-m", "zerostack.cli", "gateway", "serve", "--config-dir", "/etc/zerostack", "--bind-container", "--host", "0.0.0.0", "--port", "8787"]
+
+FROM base AS enterprise
+USER root
+RUN python3 -m pip install --no-cache-dir "cryptography>=42.0" "psycopg[binary,pool]>=3.2"
+USER 10001:10001

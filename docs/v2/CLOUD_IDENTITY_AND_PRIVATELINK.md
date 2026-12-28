@@ -1,12 +1,14 @@
-# Enterprise Cloud Identity, PrivateLink & Secrets Injection Recipes (`v2.0.0`)
+# Enterprise Cloud Identity, PrivateLink, Native Cloud Auth & Secrets Recipes (`v2.1.0`)
 
-Secret-free configuration templates for wiring **ZeroStack `v2.0.0`** into enterprise identity providers, private networking endpoints, and external secret managers. All values use `${ENV_VAR}` placeholders — never commit real keys or tenant IDs.
+Secret-free configuration templates for wiring **ZeroStack `v2.1.0`** into enterprise identity providers, native cloud LLM authentication (**AWS Bedrock SigV4 + binary event-stream**, **Azure OpenAI**, **Google Vertex AI OAuth2**), private networking endpoints, and external secret managers. All values use `${ENV_VAR}` placeholders — never commit real keys or tenant IDs.
 
 ---
 
 ## 1. Okta & Microsoft Entra ID (`identity_profile.json`)
 
-### A. Okta OIDC / JWKS
+> **Entra OBO Boundary (Honest Scope):** ZeroStack **validates** incoming Okta and Microsoft Entra ID JWTs (RS256/ES256 signatures via optional `[enterprise]` `JWKSExternalVerifier` with TTL caching, key rotation, and stale-cache grace; `scp` supported as **either** RFC 6749 space-delimited string **or** Okta JSON array; `has_entra_group_overage()` detection). Performing the upstream OAuth 2.0 **On-Behalf-Of (`urn:ietf:params:oauth:grant-type:jwt-bearer`) token exchange** against Entra ID happens in your upstream API/gateway caller (`externally_attested`).
+
+### A. Okta OIDC / JWKS (Supports JSON-Array `scp`)
 
 ```json
 {
@@ -48,7 +50,17 @@ Secret-free configuration templates for wiring **ZeroStack `v2.0.0`** into enter
 
 ---
 
-## 2. Private Networking (`egress_policy.json`)
+## 2. Native Cloud Provider Auth (`cloud_auth.py`, Pure Stdlib Core)
+
+ZeroStack `v2.1.0` ships built-in, zero-dependency provider authentication in `HyperGate/hypergate-py/cloud_auth.py`:
+
+| Provider | Auth Mechanism | Streaming Support |
+| :--- | :--- | :--- |
+| **AWS Bedrock** | Native **AWS SigV4** (`sign_aws_sigv4_headers`) using env/STS credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION`). | CRC32-verified **AWS binary event-stream** (`encode_aws_eventstream_frame`, `parse_aws_eventstream_chunks`) for `/converse-stream`. |
+| **Azure OpenAI** | `api-key` or bearer Entra token (`build_azure_openai_headers`) with strict `api-version` validation (`validate_azure_api_version`). | Incremental `Transfer-Encoding: chunked` SSE on `/openai/deployments/<dep>/(chat/completions\|responses)?api-version=...`. |
+| **Google Vertex AI** | `VertexOAuthTokenProvider`: static token/env, GCE Metadata Server (`http://169.254.169.254`), or Service Account RS256 JWT (lazy `cryptography` from `[enterprise]` extra). | Incremental chunked SSE via pinned `EgressPolicy`. |
+
+## 3. Private Networking (`egress_policy.json`)
 
 Pair `EgressPolicy` client-side DNS pinning with network-layer VPC default-deny egress (`NetworkPolicy` in `deploy/helm/zerostack/templates/networkpolicy.yaml`).
 

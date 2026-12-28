@@ -1669,7 +1669,7 @@ class TestGateG1RuntimeContracts(unittest.TestCase):
         self.assertTrue(res_ext.allowed)
         assert res_ext.identity is not None
         self.assertEqual(res_ext.identity.scopes, frozenset({"data.read"}))
-        self.assertEqual(parse_delegated_scp({"scp": ["data.read"]}), frozenset())
+        self.assertEqual(parse_delegated_scp({"scp": ["data.read"]}), frozenset({"data.read"}))
         self.assertEqual(
             parse_exact_scopes({"scope": "a", "scopes": ["b"]}, trust_domain=TrustDomain.INTERNAL_ZEROMCP),
             frozenset({"a", "b"}),

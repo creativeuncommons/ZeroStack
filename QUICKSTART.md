@@ -1,14 +1,15 @@
 # ZeroStack: 5-Minute Quickstart & Integration Manual (Solo & Enterprise)
 
-Welcome to **ZeroStack `v2.0.0` GA**. Start effortlessly with the 60-second CLI initiation below, or jump straight to your track:
-- **60-Second `v2.0.0` Initiation:** Run `doctor --json` → `init --level <0|1|2|3>` → `arb-report` (`migrate` & `eval` when ready).
+Welcome to **ZeroStack `v2.1.0` GA**. Start effortlessly with the 60-second CLI initiation below, or jump straight to your track:
+- **60-Second `v2.1.0` Initiation:** Run `doctor --json` → `init --level <0|1|2|3>` → `arb-report` (`migrate` & `eval` when ready).
+- **Single Self-Contained Wheel or GHCR Image:** Install `creativeuncommons-zerostack` (`0` third-party dependencies in core; optional `[enterprise]` extra for `cryptography` + `psycopg[binary,pool]`), or pull `ghcr.io/creativeuncommons/zerostack:v2.1.0`.
 - **Pick Just 1 or 2 Packages:** Every pillar (`ZeroMCP`, `HyperGate`, `ZeroLeak`, `ZeroLoop`, `AgentTrace`, `ZeroGuard`) works completely standalone — no full suite required.
 - **Track 1 (Non-Enterprise / Solo Developers):** Protect local coding agents (`Antigravity`, `Claude Code`, `Codex CLI`, `Hermes Agent`) and scripts using `ZeroGuard` + `ZeroLeak` with zero dependencies. See [docs/HARNESS_INTEGRATIONS.md](docs/HARNESS_INTEGRATIONS.md) for copy-paste recipes for all major commercial & open-source harnesses.
 - **Track 2 (Enterprise Platform Teams):** Run the full **6-engine turnkey stack** (`ZeroLeak` + `ZeroGuard` + `HyperGate` + `ZeroMCP` + `ZeroLoop` + `AgentTrace`) in < 1.5 ms p95 per turn. Start ARB/InfoSec reviews with [docs/v2/ARB_STARTER_KIT.md](docs/v2/ARB_STARTER_KIT.md) and [SECURITY.md](SECURITY.md).
 
 ---
 
-## ⚡ 60-Second `v2.0.0` Initiation (Graduated Maturity Ladder)
+## ⚡ 60-Second `v2.1.0` Initiation (Graduated Maturity Ladder)
 
 Go from a fresh clone to a verified, secret-free, policy-pinned enterprise config in three commands:
 
@@ -72,8 +73,8 @@ Embed deterministic ```` ```rule ```` blocks right below your prose rules (or st
 # Typecheck all markdown guidance, rule fixtures, and local links
 python3 -m zerostack.cli guard lint AGENTS.md .agents/skills --strict
 
-# Scaffold non-destructive hook configs for your coding harness (Python CLI)
-python3 -m zerostack.cli guard setup --harness <antigravity|claude|codex|hermes|cursor> --target-dir . --dry-run
+# Scaffold non-destructive hook configs for your coding harness (Python & Rust parity)
+python3 -m zerostack.cli guard setup --harness <antigravity|claude|codex|hermes|cursor> --dir . --dry-run
 
 # Dry-run any shell command or file write path against your rules
 python3 -m zerostack.cli guard try --policy .zeroguard/policy.json "sh -c 'npm install lodash'"

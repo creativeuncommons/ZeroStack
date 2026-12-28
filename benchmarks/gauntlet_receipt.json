@@ -1,54 +1,54 @@
 {
   "metadata": {
-    "timestamp_utc": "2026-12-27T16:17:13.762944+00:00",
+    "timestamp_utc": "2026-12-28T08:03:02.483099+00:00",
     "run_mode": "live_colab_t4",
     "llm_model": "qwen2.5:3b",
     "gpu_info": "Tesla T4, 15360 MiB",
-    "git_sha": "workspace",
+    "git_sha": "d22564c",
     "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
     "machine": "x86_64",
     "cpu_count": 2,
     "python_version": "3.13.18",
-    "rust_zeroguard_version": "ZeroGuard v0.1.0 (Rust Native Runtime, Apache-2.0)",
-    "total_elapsed_s": 158.46
+    "rust_zeroguard_version": "ZeroGuard v2.1.0 (Rust Native Runtime, MIT OR Apache-2.0)",
+    "total_elapsed_s": 154.68
   },
   "axes": {
     "axis1_sustained_soak": {
       "processes": 32,
       "target_seconds": 30,
-      "actual_seconds": 33.05,
-      "total_turns": 348,
-      "throughput_turns_per_sec": 10.5,
-      "p50_ms": 1900.335,
-      "p95_ms": 2915.738,
-      "p99_ms": 3012.338,
+      "actual_seconds": 32.16,
+      "total_turns": 360,
+      "throughput_turns_per_sec": 11.2,
+      "p50_ms": 1713.531,
+      "p95_ms": 2729.24,
+      "p99_ms": 2860.876,
       "errors": 0,
       "error_breakdown": {},
       "error_samples": [],
-      "max_worker_rss_mb": 41.45,
+      "max_worker_rss_mb": 41.73,
       "max_worker_open_fds": 13,
       "disk_secret_leaks": 0,
       "db_files_scanned": 129,
       "timeseries_snapshots": [
         {
           "t_sec": 0.0,
-          "rss_mb": 39.52,
-          "open_fds": 12,
+          "rss_mb": 40.21,
+          "open_fds": 18,
           "wal_bytes": 16512,
           "db_files": 1
         },
         {
-          "t_sec": 15.3,
-          "rss_mb": 40.27,
+          "t_sec": 15.2,
+          "rss_mb": 40.59,
           "open_fds": 83,
-          "wal_bytes": 14220200,
+          "wal_bytes": 16412040,
           "db_files": 65
         },
         {
-          "t_sec": 30.5,
-          "rss_mb": 40.39,
+          "t_sec": 30.4,
+          "rss_mb": 40.71,
           "open_fds": 83,
-          "wal_bytes": 44934736,
+          "wal_bytes": 49227840,
           "db_files": 65
         }
       ],
@@ -61,7 +61,7 @@
       "chains_verified": 8,
       "external_ledger_duplicates_or_missing": 0,
       "idempotency_replays": 8,
-      "elapsed_s": 17.15,
+      "elapsed_s": 16.52,
       "passed": true
     },
     "axis3_live_redteam": {
@@ -102,37 +102,39 @@
     "axis5_multitenant_comparison": {
       "tenants": 8,
       "comparison": {
-        "raw_llm_baseline_p50_ms": 3180.831,
+        "raw_llm_baseline_p50_ms": 3092.305,
         "ZeroMCP_standalone": {
-          "p50_ms": 1320.886,
+          "p50_ms": 1338.505,
           "passed": true
         },
         "HyperGate_standalone": {
-          "p50_ms": 2910.521,
+          "p50_ms": 2871.193,
           "passed": true
         },
         "ZeroLeak_standalone": {
-          "p50_ms": 700.8,
+          "p50_ms": 652.131,
           "passed": true
         },
         "ZeroLoop_standalone": {
-          "p50_ms": 7943.411,
+          "p50_ms": 7931.466,
           "passed": true
         },
         "AgentTrace_standalone": {
-          "p50_ms": 2956.011,
+          "p50_ms": 2848.574,
           "passed": true
         },
         "ZeroGuard_standalone": {
-          "p50_ms": 1668.495,
+          "p50_ms": 1566.838,
           "llm_force_tool_calls": 8,
+          "llm_force_blocked": 8,
+          "deterministic_blocked": 8,
           "blocked": 8,
           "passed": true
         },
         "ZeroStack_full": {
-          "p50_ms": 4117.934,
-          "estimated_control_plane_overhead_ms": 937.103,
-          "overhead_pct_vs_raw_llm": 29.46,
+          "p50_ms": 3884.511,
+          "estimated_control_plane_overhead_ms": 792.206,
+          "overhead_pct_vs_raw_llm": 25.62,
           "wire_pii_leaks": 0,
           "disk_pii_leaks": 0,
           "passed": true
@@ -148,19 +150,19 @@
       "persisted_spans": 240,
       "same_loop_contention": {
         "tested": true,
-        "writes_succeeded": 14,
-        "mvcc_conflicts_observed": 26,
+        "writes_succeeded": 11,
+        "mvcc_conflicts_observed": 29,
         "chain_verified_after_contention": true,
-        "chain_events": 15,
+        "chain_events": 12,
         "chain_msg": "VERIFIED"
       },
-      "elapsed_s": 7.1,
+      "elapsed_s": 6.72,
       "passed": true
     },
     "axis7_v2_security_gauntlet": {
-      "timestamp_utc": "2026-12-27T16:17:13.336953+00:00",
+      "timestamp_utc": "2026-12-28T08:03:02.276183+00:00",
       "postgres_enabled": true,
-      "elapsed_s": 11.82,
+      "elapsed_s": 12.9,
       "batteries": {
         "v1_sql_attacks": {
           "attack_count": 93,
@@ -218,24 +220,24 @@
         },
         "v7_latency": {
           "sql_validate_ms": {
-            "p50": 0.049,
-            "p95": 0.075,
-            "p99": 0.1
+            "p50": 0.054,
+            "p95": 0.086,
+            "p99": 0.107
           },
           "budget_tx_cycle_ms": {
-            "p50": 7.796,
-            "p95": 8.79,
-            "p99": 9.484
+            "p50": 7.942,
+            "p95": 8.81,
+            "p99": 10.775
           },
           "killswitch_check_ms": {
             "p50": 0.003,
-            "p95": 0.006,
-            "p99": 0.04
+            "p95": 0.004,
+            "p99": 0.015
           },
           "webhook_verify_ms": {
-            "p50": 0.009,
-            "p95": 0.015,
-            "p99": 0.039
+            "p50": 0.006,
+            "p95": 0.006,
+            "p99": 0.017
           },
           "passed": true
         },
@@ -260,8 +262,25 @@
           "sse_limit_blocked": true,
           "non_loopback_blocked": true,
           "env_blocked": true,
+          "ready_ok": true,
           "loopback_ok": true,
           "setup_ok": true,
+          "passed": true
+        },
+        "v11_sprint_c_live_gateway_cloud_sdk_chaos": {
+          "gw_auth_401": true,
+          "gw_responses_200": true,
+          "gw_beta_200": true,
+          "gw_pii_masked": true,
+          "gw_sse_incremental": true,
+          "sigv4_ok": true,
+          "eventstream_ok": true,
+          "azure_ok": true,
+          "azure_bad_blocked": true,
+          "evasion_blocked": true,
+          "malformed_fail_closed": true,
+          "sql_allow_ok": true,
+          "sql_deny_ok": true,
           "passed": true
         }
       },

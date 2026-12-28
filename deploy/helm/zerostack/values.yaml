@@ -2,7 +2,7 @@ replicaCount: 1
 
 image:
   repository: ghcr.io/creativeuncommons/zerostack
-  tag: "2.0.0"
+  tag: "2.1.0"
   pullPolicy: IfNotPresent
 
 service:
@@ -22,8 +22,26 @@ securityContext:
     drop:
       - ALL
 
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 1000m
+    memory: 512Mi
+
 configDir: /etc/zerostack
 existingSecretName: zerostack-runtime-secrets
+existingConfigMapName: ""
+
+gatewayConfig:
+  tenantId: "${TENANT_ID}"
+  openaiAccountId: "${OPENAI_ACCOUNT_ID}"
+  anthropicAccountId: "${ANTHROPIC_ACCOUNT_ID}"
+  zdrAttestationRef: "${ZDR_ATTESTATION_REF}"
+  approvedProviderCidrs:
+    - "${APPROVED_PROVIDER_CIDR}"
+  ipFamily: "any"
 
 otelSidecar:
   enabled: true
@@ -32,4 +50,6 @@ otelSidecar:
 
 networkPolicy:
   enabled: true
+  allowDns: true
+  allowPostgresPort: 5432
   allowedEgressCidrs: []

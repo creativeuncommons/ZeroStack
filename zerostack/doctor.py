@@ -53,7 +53,7 @@ def _check_stdlib_only() -> Tuple[bool, str]:
     local_ok = {
         "zerostack", "ecosystem_loader", "zeromcp", "zeromcp_jcs", "zeromcp_token", "zeromcp_registry",
         "zeromcp_identity", "hypergate", "zeroleak", "zeroleak_v2", "zeroloop", "agenttrace", "zeroguard",
-        "retention_policy", "egress_policy", "gateway_v2", "budget_v2", "killswitch_v2",
+        "retention_policy", "egress_policy", "gateway_v2", "budget_v2", "killswitch_v2", "cloud_auth",
         "sandbox_v2", "enterprise_sql_connector", "solo_local_pack", "webhook_worker_v2",
         "audit_outbox_v2", "otlp_exporter_v2", "ast_code_graph",
     }

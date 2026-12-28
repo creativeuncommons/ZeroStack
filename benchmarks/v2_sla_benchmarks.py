@@ -64,10 +64,11 @@ def _pct(vals: List[float], q: float) -> float:
 
 def _stats_ms(vals_ms: List[float]) -> Dict[str, Any]:
     if not vals_ms:
-        return {"n": 0, "p50_ms": None, "p95_ms": None, "p99_ms": None, "max_ms": None}
+        return {"n": 0, "p50_ms": None, "p90_ms": None, "p95_ms": None, "p99_ms": None, "max_ms": None}
     return {
         "n": len(vals_ms),
         "p50_ms": _pct(vals_ms, 0.50),
+        "p90_ms": _pct(vals_ms, 0.90),
         "p95_ms": _pct(vals_ms, 0.95),
         "p99_ms": _pct(vals_ms, 0.99),
         "max_ms": round(max(vals_ms), 4),
@@ -312,66 +313,298 @@ def bench_tier3_concurrency(workers_list: List[int] | None = None, ops_per_worke
         shutil.rmtree(td, ignore_errors=True)
 
 
+def _make_pg_conn_factory(postgres_dsn: str):
+    import importlib
+    for mod_name, paramstyle in (("psycopg", "%s"), ("psycopg2", "%s")):
+        try:
+            mod = importlib.import_module(mod_name)
+        except ImportError:
+            continue
+        def _connect(_m=mod, _dsn=postgres_dsn):
+            return _m.connect(_dsn)
+        return _connect, paramstyle
+    raise RuntimeError("Neither psycopg nor psycopg2 is installed for --postgres-dsn")
+
+
+def bench_tier3_postgres_pool(postgres_dsn: str, workers_list: List[int] | None = None, ops_per_worker: int = 25) -> Dict[str, Any]:
+    from zerostack import PostgresBudgetBackend
+    levels = workers_list or [1, 8, 32, 64]
+    conn_factory, paramstyle = _make_pg_conn_factory(postgres_dsn)
+    pg_sat: Dict[str, Any] = {}
+    import uuid as _uuid
+    for w in levels:
+        scope_id = f"sla_pg_w{w}_{_uuid.uuid4().hex[:8]}"
+        pg_backend = PostgresBudgetBackend(conn_factory, paramstyle=paramstyle, pool_max_size=32)
+        ledger = BudgetLedgerV2(pg_backend=pg_backend)
+        ledger.configure_scope("org", scope_id, 500_000_000)
+
+        def _work_pg(worker_id: int) -> Tuple[List[float], Dict[str, int]]:
+            lits: List[float] = []
+            errs: Dict[str, int] = {}
+            for j in range(ops_per_worker):
+                t0 = time.perf_counter()
+                try:
+                    r = ledger.reserve({"org": scope_id}, 100, idempotency_key=f"{scope_id}_w{worker_id}_j{j}")
+                    ledger.mark_dispatched(r.reservation_id, audit_intent={"op": "pg_sat"})
+                    ledger.settle(r.reservation_id, 50)
+                    lits.append((time.perf_counter() - t0) * 1000.0)
+                except Exception as exc:
+                    key = f"{type(exc).__name__}:{getattr(exc, 'code', '')}"
+                    errs[key] = errs.get(key, 0) + 1
+            return lits, errs
+
+        tw0 = time.perf_counter()
+        all_lits: List[float] = []
+        merged_errs: Dict[str, int] = {}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=w) as pool:
+            for chunk, ec in pool.map(_work_pg, range(w)):
+                all_lits.extend(chunk)
+                for k, v in ec.items():
+                    merged_errs[k] = merged_errs.get(k, 0) + v
+        elapsed = max(time.perf_counter() - tw0, 1e-6)
+        bal = ledger.get_scope_balance("org", scope_id)
+        pool_obj = getattr(pg_backend, "_pg_pool", None)
+        pool_size = pool_obj.qsize() if pool_obj is not None else -1
+        ledger.close()
+        total_errs = sum(merged_errs.values())
+        conserved = (bal["committed_micro_usd"] == len(all_lits) * 50 and bal["reserved_micro_usd"] == 0)
+        st = _stats_ms(all_lits)
+        st["attempted"] = w * ops_per_worker
+        st["ops_per_sec"] = round(len(all_lits) / elapsed, 1)
+        st["errors"] = total_errs
+        st["error_classes"] = merged_errs
+        st["conserved"] = conserved
+        st["idle_pool_connections_returned"] = pool_size
+        pg_sat[f"workers_{w}"] = st
+    return pg_sat
+
+
+def bench_tier4_live_http_and_sse(iters: int = 120) -> Dict[str, Any]:
+    import http.client
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import base64 as _b64, hashlib as _hl, hmac as _hm
+    from zerostack import PrivateGatewayV2Server
+    from zerostack.gateway_runner import build_gateway_from_config_dir
+    from zerostack.init_scaffold import scaffold_level
+
+    def _b64u(_d: bytes) -> str:
+        return _b64.urlsafe_b64encode(_d).rstrip(b"=").decode("ascii")
+
+    def _mint_hs256(_sec: bytes, _claims: dict) -> str:
+        _h = _b64u(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
+        _p = _b64u(json.dumps(_claims, separators=(",", ":")).encode())
+        _s = _b64u(_hm.new(_sec, f"{_h}.{_p}".encode("ascii"), _hl.sha256).digest())
+        return f"{_h}.{_p}.{_s}"
+
+    class _FastUpstream(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            ln = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(ln)
+            body = json.loads(raw)
+            if body.get("stream") is True:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                c1 = b'data: {"id":"sla","choices":[{"delta":{"content":"HELLO"}}]}\n\n'
+                c2 = b"data: [DONE]\n\n"
+                self.wfile.write(f"{len(c1):x}\r\n".encode("ascii") + c1 + b"\r\n")
+                self.wfile.flush()
+                self.wfile.write(f"{len(c2):x}\r\n".encode("ascii") + c2 + b"\r\n")
+                self.wfile.write(b"0\r\n\r\n")
+                self.wfile.flush()
+                return
+            out = json.dumps({
+                "id": "cmpl_sla",
+                "object": "chat.completion",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": "OK"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12},
+            }).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+    td = tempfile.mkdtemp(prefix="zs_sla_t4_")
+    up = ThreadingHTTPServer(("127.0.0.1", 0), _FastUpstream)
+    up_port = up.server_address[1]
+    threading.Thread(target=up.serve_forever, daemon=True).start()
+    try:
+        cfg_dir = Path(td) / "cfg"
+        scaffold_level(cfg_dir, 1)
+        ret_p = cfg_dir / "retention_policy.json"
+        ret_data = json.loads(ret_p.read_text(encoding="utf-8"))
+        now_ms = int(time.time() * 1000)
+        for r in ret_data["routes"]:
+            r["verified_at_ms"] = now_ms - 1000
+            r["expires_at_ms"] = now_ms + 3600_000
+            r["upstream_url"] = f"http://127.0.0.1:{up_port}{r['endpoint']}"
+        ret_p.write_text(json.dumps(ret_data), encoding="utf-8")
+        (cfg_dir / "egress_policy.json").write_text(json.dumps({
+            "schema_version": 1,
+            "rules": [{"allowed_hosts": ["127.0.0.1"], "allowed_ports": [up_port], "allowed_cidrs": ["127.0.0.0/8"], "allow_http_plaintext": True}],
+        }), encoding="utf-8")
+        secret = "sla-t4-internal-hs256-secret-0123456789abcdef"
+        env = {
+            "OPENAI_ACCOUNT_ID": "acct-sla",
+            "ANTHROPIC_ACCOUNT_ID": "acct-anth-sla",
+            "ZDR_ATTESTATION_REF": "zdr-sla",
+            "APPROVED_PROVIDER_CIDR": "127.0.0.0/8",
+            "OPENAI_API_KEY": "sk-sla-placeholder",
+            "ANTHROPIC_API_KEY": "sk-ant-sla-placeholder",
+            "TENANT_ID": "tenant-sla",
+            "ZEROMCP_AUTH_SECRET": secret,
+        }
+        now_s = int(time.time())
+        tok = _mint_hs256(
+            secret.encode("utf-8"),
+            {
+                "iss": "https://zeromcp.local",
+                "aud": "zeromcp-runtime",
+                "sub": "user:tenant-sla:bench",
+                "tenant_id": "tenant-sla",
+                "token_purpose": "gateway_call",
+                "exp": now_s + 3600,
+                "iat": now_s,
+            },
+        )
+        disp, val = build_gateway_from_config_dir(cfg_dir, env=env, host="localhost", port=0, budget_db=str(Path(td) / "b.db"))
+        assert disp is not None, val.errors
+        srv = PrivateGatewayV2Server(disp, host="localhost", port=0)
+        srv.start()
+        try:
+            hdrs = {"Content-Type": "application/json", "Authorization": f"Bearer {tok}"}
+            req_body = json.dumps({"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "SSN 123-45-6789"}]})
+            sse_body = json.dumps({"model": "gpt-4o-mini", "stream": True, "messages": [{"role": "user", "content": "SSN 123-45-6789"}]})
+            for _ in range(10):
+                c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+                c.request("POST", "/v1/chat/completions", body=req_body, headers=hdrs)
+                r = c.getresponse(); r.read(); c.close()
+
+            http_lits: List[float] = []
+            for _ in range(iters):
+                t0 = time.perf_counter()
+                c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+                c.request("POST", "/v1/chat/completions", body=req_body, headers=hdrs)
+                r = c.getresponse(); r.read(); c.close()
+                if r.status == 200:
+                    http_lits.append((time.perf_counter() - t0) * 1000.0)
+
+            sse_n = max(40, iters // 2)
+            ttft_lits: List[float] = []
+            for _ in range(sse_n):
+                t0 = time.perf_counter()
+                c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+                c.request("POST", "/v1/chat/completions", body=sse_body, headers=hdrs)
+                r = c.getresponse()
+                _ = r.readline()
+                ttft_ms = (time.perf_counter() - t0) * 1000.0
+                _ = r.read()
+                c.close()
+                if r.status == 200:
+                    ttft_lits.append(ttft_ms)
+
+            return {
+                "http_post_roundtrip": _stats_ms(http_lits),
+                "chunked_sse_ttft": _stats_ms(ttft_lits),
+                "passed": len(http_lits) == iters and len(ttft_lits) == sse_n,
+            }
+        finally:
+            srv.stop()
+            getattr(disp, "_ledger").close()
+    finally:
+        up.shutdown()
+        up.server_close()
+        shutil.rmtree(td, ignore_errors=True)
+
+
 def render_markdown(receipt: Dict[str, Any]) -> str:
     t1 = receipt["tier1_v11_composite"]
     t2l = receipt["tier2_v20_split"]["local_enforcement"]
     t2p = receipt["tier2_v20_split"]["persistent_sqlite_full_fsync"]
     t3l = receipt["tier3_concurrency"]["local_enforcement"]
     t3d = receipt["tier3_concurrency"]["sqlite_wal_budget_3tx"]
+    t3pg = receipt["tier3_concurrency"].get("postgres_pool_budget_3tx")
+    t4 = receipt.get("tier4_live_http_sse")
     meta = receipt["metadata"]
     lines = [
-        "# ZeroStack v2.0.0 — 3-Tier Enterprise SLA Benchmark Report",
+        f"# ZeroStack v{receipt.get('zerostack_version', '2.1.0')} — 4-Tier Enterprise SLA Benchmark Report",
         "",
         f"- **Generated (UTC):** `{meta['timestamp_utc']}`",
         f"- **Host:** `{meta['platform']}` | Python `{meta['python_version']}` | SQLite `{meta['sqlite_version']}` | CPUs: `{meta['cpu_count']}`",
-        "- **Runtime Dependencies:** `0` (100% Python Standard Library)",
+        "- **Runtime Dependencies:** `0` (100% Python Standard Library core; optional `psycopg` for PostgreSQL)",
         "",
         "## Tier 1 — v1.1 Composite 6-Engine Pipeline (SLA: p95 < 5.0 ms)",
         "",
-        "| Metric | p50 (ms) | p95 (ms) | p99 (ms) | Max (ms) | SLA |",
-        "| :--- | ---: | ---: | ---: | ---: | :---: |",
-        f"| Composite 6-Engine Turn (500 tools) | {t1['p50_ms']:.3f} | {t1['p95_ms']:.3f} | {t1['p99_ms']:.3f} | {t1['max_ms']:.3f} | {'PASS' if t1['sla_passed'] else 'FAIL'} |",
+        "| Metric | N | p50 (ms) | p90 (ms) | p95 (ms) | p99 (ms) | Max (ms) | SLA |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |",
+        f"| Composite 6-Engine Turn (500 tools) | {t1['n']} | {t1['p50_ms']:.3f} | {t1['p90_ms']:.3f} | {t1['p95_ms']:.3f} | {t1['p99_ms']:.3f} | {t1['max_ms']:.3f} | {'PASS' if t1['sla_passed'] else 'FAIL'} |",
         "",
-        "## Tier 2 — v2.0 Local Enforcement vs. Persistent SQLite (`synchronous=FULL`)",
+        "## Tier 2 — Local Enforcement vs. Persistent SQLite (`synchronous=FULL`)",
         "",
-        "| Operation | Category | p50 (ms) | p95 (ms) | p99 (ms) |",
-        "| :--- | :--- | ---: | ---: | ---: |",
-        f"| `validate_readonly_sql` | Local (in-memory) | {t2l['sql_readonly_validate']['p50_ms']:.4f} | {t2l['sql_readonly_validate']['p95_ms']:.4f} | {t2l['sql_readonly_validate']['p99_ms']:.4f} |",
-        f"| `KillswitchClient.check` | Local (in-memory) | {t2l['killswitch_lease_check']['p50_ms']:.4f} | {t2l['killswitch_lease_check']['p95_ms']:.4f} | {t2l['killswitch_lease_check']['p99_ms']:.4f} |",
-        f"| `verify_webhook_signature` | Local (in-memory) | {t2l['webhook_hmac_verify']['p50_ms']:.4f} | {t2l['webhook_hmac_verify']['p95_ms']:.4f} | {t2l['webhook_hmac_verify']['p99_ms']:.4f} |",
-        f"| `ThreeRepMasker.mask` | Local (in-memory) | {t2l['zeroleak_3rep_mask']['p50_ms']:.4f} | {t2l['zeroleak_3rep_mask']['p95_ms']:.4f} | {t2l['zeroleak_3rep_mask']['p99_ms']:.4f} |",
-        f"| `BudgetLedgerV2` reserve+dispatch+settle (3 fsync TX) | Disk (`FULL`) | {t2p['budget_reserve_dispatch_settle_3tx']['p50_ms']:.3f} | {t2p['budget_reserve_dispatch_settle_3tx']['p95_ms']:.3f} | {t2p['budget_reserve_dispatch_settle_3tx']['p99_ms']:.3f} |",
-        f"| `AuditOutboxV2.append_in_tx` (1 fsync TX) | Disk (`FULL`) | {t2p['paired_audit_outbox_append_1tx']['p50_ms']:.3f} | {t2p['paired_audit_outbox_append_1tx']['p95_ms']:.3f} | {t2p['paired_audit_outbox_append_1tx']['p99_ms']:.3f} |",
+        "| Operation | Category | N | p50 (ms) | p90 (ms) | p95 (ms) | p99 (ms) |",
+        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: |",
+        f"| `validate_readonly_sql` | Local (in-memory) | {t2l['sql_readonly_validate']['n']} | {t2l['sql_readonly_validate']['p50_ms']:.4f} | {t2l['sql_readonly_validate']['p90_ms']:.4f} | {t2l['sql_readonly_validate']['p95_ms']:.4f} | {t2l['sql_readonly_validate']['p99_ms']:.4f} |",
+        f"| `KillswitchClient.check` | Local (in-memory) | {t2l['killswitch_lease_check']['n']} | {t2l['killswitch_lease_check']['p50_ms']:.4f} | {t2l['killswitch_lease_check']['p90_ms']:.4f} | {t2l['killswitch_lease_check']['p95_ms']:.4f} | {t2l['killswitch_lease_check']['p99_ms']:.4f} |",
+        f"| `verify_webhook_signature` | Local (in-memory) | {t2l['webhook_hmac_verify']['n']} | {t2l['webhook_hmac_verify']['p50_ms']:.4f} | {t2l['webhook_hmac_verify']['p90_ms']:.4f} | {t2l['webhook_hmac_verify']['p95_ms']:.4f} | {t2l['webhook_hmac_verify']['p99_ms']:.4f} |",
+        f"| `ThreeRepMasker.mask` | Local (in-memory) | {t2l['zeroleak_3rep_mask']['n']} | {t2l['zeroleak_3rep_mask']['p50_ms']:.4f} | {t2l['zeroleak_3rep_mask']['p90_ms']:.4f} | {t2l['zeroleak_3rep_mask']['p95_ms']:.4f} | {t2l['zeroleak_3rep_mask']['p99_ms']:.4f} |",
+        f"| `BudgetLedgerV2` reserve+dispatch+settle (3 fsync TX) | Disk (`FULL`) | {t2p['budget_reserve_dispatch_settle_3tx']['n']} | {t2p['budget_reserve_dispatch_settle_3tx']['p50_ms']:.3f} | {t2p['budget_reserve_dispatch_settle_3tx']['p90_ms']:.3f} | {t2p['budget_reserve_dispatch_settle_3tx']['p95_ms']:.3f} | {t2p['budget_reserve_dispatch_settle_3tx']['p99_ms']:.3f} |",
+        f"| `AuditOutboxV2.append_in_tx` (1 fsync TX) | Disk (`FULL`) | {t2p['paired_audit_outbox_append_1tx']['n']} | {t2p['paired_audit_outbox_append_1tx']['p50_ms']:.3f} | {t2p['paired_audit_outbox_append_1tx']['p90_ms']:.3f} | {t2p['paired_audit_outbox_append_1tx']['p95_ms']:.3f} | {t2p['paired_audit_outbox_append_1tx']['p99_ms']:.3f} |",
         "",
-        "## Tier 3 — Multi-Worker Concurrency Saturation (`1 / 8 / 32` workers)",
+        "## Tier 3 — Multi-Worker Concurrency Saturation (`1 / 8 / 32` SQLite; `1 / 8 / 32 / 64` Postgres)",
         "",
-        "| Workload | Workers | p50 (ms) | p95 (ms) | p99 (ms) | Throughput (ops/s) | Errors |",
-        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Workload | Workers | N | p50 (ms) | p90 (ms) | p95 (ms) | p99 (ms) | Throughput (ops/s) | Errors |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for w in (1, 8, 32):
         k = f"workers_{w}"
         if k in t3l:
             s = t3l[k]
-            lines.append(f"| Local Enforcement (SQL+KS) | {w} | {s['p50_ms']:.4f} | {s['p95_ms']:.4f} | {s['p99_ms']:.4f} | {s['ops_per_sec']:.1f} | 0 |")
+            lines.append(f"| Local Enforcement (SQL+KS) | {w} | {s['n']} | {s['p50_ms']:.4f} | {s['p90_ms']:.4f} | {s['p95_ms']:.4f} | {s['p99_ms']:.4f} | {s['ops_per_sec']:.1f} | 0 |")
     for w in (1, 8, 32):
         k = f"workers_{w}"
         if k in t3d:
             s = t3d[k]
-            lines.append(f"| SQLite WAL Budget (3 TX/op, coord) | {w} | {s['p50_ms']:.3f} | {s['p95_ms']:.3f} | {s['p99_ms']:.3f} | {s['ops_per_sec']:.1f} | {s['errors']} |")
+            lines.append(f"| SQLite WAL Budget (3 TX/op, coord) | {w} | {s['n']} | {s['p50_ms']:.3f} | {s['p90_ms']:.3f} | {s['p95_ms']:.3f} | {s['p99_ms']:.3f} | {s['ops_per_sec']:.1f} | {s['errors']} |")
+    if t3pg:
+        for w in (1, 8, 32, 64):
+            k = f"workers_{w}"
+            if k in t3pg:
+                s = t3pg[k]
+                lines.append(f"| Pooled PostgreSQL Budget (3 TX/op) | {w} | {s['n']} | {s['p50_ms']:.3f} | {s['p90_ms']:.3f} | {s['p95_ms']:.3f} | {s['p99_ms']:.3f} | {s['ops_per_sec']:.1f} | {s['errors']} |")
+    if t4:
+        hp = t4["http_post_roundtrip"]
+        ss = t4["chunked_sse_ttft"]
+        lines.extend([
+            "",
+            "## Tier 4 — Live Loopback HTTP Gateway & Incremental Chunked SSE TTFT",
+            "",
+            "| Operation | N | p50 (ms) | p90 (ms) | p95 (ms) | p99 (ms) | Max (ms) |",
+            "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
+            f"| Authenticated `POST /v1/chat/completions` (auth+mask+budget+unmask) | {hp['n']} | {hp['p50_ms']:.3f} | {hp['p90_ms']:.3f} | {hp['p95_ms']:.3f} | {hp['p99_ms']:.3f} | {hp['max_ms']:.3f} |",
+            f"| Streaming Chunked SSE TTFT (first chunk received) | {ss['n']} | {ss['p50_ms']:.3f} | {ss['p90_ms']:.3f} | {ss['p95_ms']:.3f} | {ss['p99_ms']:.3f} | {ss['max_ms']:.3f} |",
+        ])
     lines.extend([
         "",
-        "> **Methodology Note:** Local in-memory enforcement is reported separately from persistent disk `fsync` transaction latency (`synchronous=FULL` on WAL). Tier 3 SQLite saturation runs through an explicit single-coordinator lock matching the `single_coordinator=True` durability contract; contended multi-host enterprise workloads should run `PostgresBudgetBackend` rather than shared SQLite files.",
+        "> **Methodology Note:** Local in-memory enforcement is reported separately from persistent disk `fsync` transaction latency (`synchronous=FULL` on WAL) and live loopback HTTP/SSE framing. Tier 3 SQLite saturation runs through an explicit single-coordinator lock matching the `single_coordinator=True` durability contract; contended multi-host enterprise workloads should run `PostgresBudgetBackend(..., pool_max_size=32)`.",
         "",
     ])
     return "\n".join(lines)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="ZeroStack v2.0 3-Tier Enterprise SLA Benchmarks")
-    parser.add_argument("--tier1-iters", type=int, default=300)
-    parser.add_argument("--local-iters", type=int, default=500)
-    parser.add_argument("--tx-iters", type=int, default=80)
-    parser.add_argument("--ops-per-worker", type=int, default=20)
+    parser = argparse.ArgumentParser(description="ZeroStack v2.1.0 4-Tier Enterprise SLA Benchmarks")
+    parser.add_argument("--tier1-iters", type=int, default=400)
+    parser.add_argument("--local-iters", type=int, default=1000)
+    parser.add_argument("--tx-iters", type=int, default=100)
+    parser.add_argument("--ops-per-worker", type=int, default=25)
+    parser.add_argument("--http-iters", type=int, default=120)
+    parser.add_argument("--postgres-dsn", default=None)
     parser.add_argument("--out-json", default=str(BENCH_DIR / "v2_sla_receipt.json"))
     parser.add_argument("--out-md", default=str(BENCH_DIR / "V2_SLA_BENCHMARK_REPORT.md"))
     args = parser.parse_args()
@@ -379,31 +612,41 @@ def main() -> int:
     t1 = bench_tier1_v11_composite(args.tier1_iters)
     t2 = bench_tier2_v20_split(args.local_iters, args.tx_iters)
     t3 = bench_tier3_concurrency([1, 8, 32], args.ops_per_worker)
+    pg_ok = True
+    if args.postgres_dsn:
+        pg_sat = bench_tier3_postgres_pool(args.postgres_dsn, [1, 8, 32, 64], args.ops_per_worker)
+        t3["postgres_pool_budget_3tx"] = pg_sat
+        pg_ok = all(s["errors"] == 0 and s["conserved"] and s["n"] == s["attempted"] for s in pg_sat.values())
+    t4 = bench_tier4_live_http_and_sse(args.http_iters)
     t3_ok = all(
         s["errors"] == 0 and s["conserved"] and s["n"] == s["attempted"]
         for s in t3["sqlite_wal_budget_3tx"].values()
-    )
+    ) and pg_ok
     receipt = {
-        "schema_version": 1,
-        "zerostack_version": "2.0.0",
+        "schema_version": 2,
+        "zerostack_version": "2.1.0",
         "metadata": {
             "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "platform": f"{platform.system()} {platform.machine()}",
             "python_version": platform.python_version(),
             "sqlite_version": sqlite3.sqlite_version,
             "cpu_count": os.cpu_count() or 1,
+            "postgres_enabled": bool(args.postgres_dsn),
         },
         "tier1_v11_composite": t1,
         "tier2_v20_split": t2,
         "tier3_concurrency": t3,
+        "tier4_live_http_sse": t4,
         "tier3_ok": t3_ok,
-        "overall_passed": bool(t1["sla_passed"] and t3_ok),
+        "tier4_ok": bool(t4["passed"]),
+        "overall_passed": bool(t1["sla_passed"] and t3_ok and t4["passed"]),
     }
 
     Path(args.out_json).write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     Path(args.out_md).write_text(render_markdown(receipt), encoding="utf-8")
     print(json.dumps({
         "tier1_p50_ms": t1["p50_ms"],
+        "tier1_p90_ms": t1["p90_ms"],
         "tier1_p95_ms": t1["p95_ms"],
         "tier1_sla_passed": t1["sla_passed"],
         "tier2_sql_p50_ms": t2["local_enforcement"]["sql_readonly_validate"]["p50_ms"],
@@ -411,6 +654,10 @@ def main() -> int:
         "tier2_outbox_1tx_p50_ms": t2["persistent_sqlite_full_fsync"]["paired_audit_outbox_append_1tx"]["p50_ms"],
         "tier3_local_w32_ops_s": t3["local_enforcement"]["workers_32"]["ops_per_sec"],
         "tier3_db_w8_ops_s": t3["sqlite_wal_budget_3tx"]["workers_8"]["ops_per_sec"],
+        "tier4_http_p50_ms": t4["http_post_roundtrip"]["p50_ms"],
+        "tier4_sse_ttft_p50_ms": t4["chunked_sse_ttft"]["p50_ms"],
+        "postgres_enabled": bool(args.postgres_dsn),
+        "overall_passed": receipt["overall_passed"],
         "out_json": args.out_json,
         "out_md": args.out_md,
     }, indent=2))

@@ -53,6 +53,8 @@ class ZeroStackSession:
         self.unmasked_fields_skipped = 0
         self.policy_checks = 0
         self.policy_blocked = 0
+        self._keep_vault_alive = False
+        self._turn_loop_id = session_id
 
     def __enter__(self):
         # 1. Start root telemetry span
@@ -67,25 +69,52 @@ class ZeroStackSession:
         self.root_span.set_attribute("session_id", self.session_id)
         self.root_span.set_attribute("w3c.traceparent", self.w3c_traceparent)
 
-        # 2. Initialize durable loop if enabled (supports custom JournalStore via journal_factory)
+        # 2. Initialize durable loop if enabled (supports multi-turn sessions without COMPLETED crash)
         if self.pipeline.config.enable_wal_journal:
             custom_journal = (
                 self.pipeline.config.journal_factory(self.session_id)
                 if self.pipeline.config.journal_factory is not None
                 else None
             )
-            self.loop = zeroloop.DurableLoop(
-                loop_id=self.session_id,
-                task_name=self.pipeline.config.app_name,
-                storage_dir=self.pipeline.config.storage_dir,
-                sharded_subdirs=self.pipeline.config.sharded_loop_subdirs,
-                journal=custom_journal,
-            )
+            turn_seq = self.pipeline._next_turn_seq(self.session_id)
+            eff_loop_id = self.session_id if turn_seq == 0 else f"{self.session_id}__t{turn_seq}"
+            self._turn_loop_id = eff_loop_id
+            try:
+                self.loop = zeroloop.DurableLoop(
+                    loop_id=eff_loop_id,
+                    task_name=self.pipeline.config.app_name,
+                    storage_dir=self.pipeline.config.storage_dir,
+                    sharded_subdirs=self.pipeline.config.sharded_loop_subdirs,
+                    journal=custom_journal,
+                )
+                if self.loop.state == zeroloop.LoopState.COMPLETED:
+                    try:
+                        self.loop.journal.close()
+                    except Exception:
+                        pass
+                    eff_loop_id = f"{self.session_id}__t{int(time.time() * 1000)}_{os.getpid()}"
+                    self._turn_loop_id = eff_loop_id
+                    self.loop = zeroloop.DurableLoop(
+                        loop_id=eff_loop_id,
+                        task_name=self.pipeline.config.app_name,
+                        storage_dir=self.pipeline.config.storage_dir,
+                        sharded_subdirs=self.pipeline.config.sharded_loop_subdirs,
+                    )
+            except Exception:
+                raise
+            self.loop.journal.set_meta("session_id", self.session_id)
             self.loop.journal.set_meta("traceparent", self.w3c_traceparent)
             self.loop.journal.set_meta("trace_id", self.trace_id)
             self.loop.start()
 
         return self
+
+    def purge_vault(self) -> None:
+        if self.trace_id and hasattr(self.pipeline.vault, "vault"):
+            try:
+                self.pipeline.vault.vault.purge(self.trace_id)
+            except Exception:
+                pass
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         try:
@@ -98,6 +127,8 @@ class ZeroStackSession:
                 else:
                     self.loop.journal.close()
         finally:
+            if not self._keep_vault_alive:
+                self.purge_vault()
             if self.span_ctx:
                 if exc_type:
                     self.root_span.set_attribute("error", True)
@@ -106,7 +137,12 @@ class ZeroStackSession:
             self.pipeline.tracer.flush(timeout=5.0)
 
     def mask(self, text: str) -> str:
-        """De-identifies sensitive entities into type-aware surrogate tokens."""
+        """De-identifies sensitive entities using v2 NFKC+Cf-safe ThreeRepMasker."""
+        if getattr(self.pipeline, "_three_rep_masker", None) is not None:
+            try:
+                return self.pipeline._three_rep_masker.mask(text, self.trace_id).redacted_transport
+            except Exception:
+                pass
         return self.pipeline.vault.mask(text, trace_id=self.trace_id)
 
     def unmask(self, text: str) -> str:
@@ -287,9 +323,15 @@ class ZeroStackPipeline:
             async_batching=self.config.async_telemetry_batching,
         )
 
-        # Persistent ZeroLeak instance preserving in-memory vault across turn lifecycle
+        # Persistent ZeroLeak instance + v2 NFKC+Cf-safe ThreeRepMasker
         self._vault = None
         self._init_vault()
+        try:
+            from zeroleak_v2 import ThreeRepMasker
+            self._three_rep_masker = ThreeRepMasker(self._vault) if self._vault is not None else None
+        except Exception:
+            self._three_rep_masker = None
+        self._session_turn_seq: dict = {}
 
         # Deterministic ZeroGuard policy engine
         self._guard = None
@@ -301,6 +343,11 @@ class ZeroStackPipeline:
             required=bool(self.config.byok_required),
             provider=self.config.byok_provider,
         )
+
+    def _next_turn_seq(self, session_id: str) -> int:
+        seq = self._session_turn_seq.get(session_id, 0)
+        self._session_turn_seq[session_id] = seq + 1
+        return seq
 
     def flush(self, timeout: float = 5.0) -> bool:
         """Flushes buffered telemetry spans to persistent storage."""
@@ -318,6 +365,11 @@ class ZeroStackPipeline:
             self._vault = zeroleak.ZeroLeak(custom_rules=self.config.custom_rules)
         else:
             self._vault = zeroleak.ZeroLeak()
+        try:
+            from zeroleak_v2 import ThreeRepMasker
+            self._three_rep_masker = ThreeRepMasker(self._vault) if self._vault is not None else None
+        except Exception:
+            self._three_rep_masker = None
 
     def _init_guard(self):
         rules = list(self.config.policy_rules)

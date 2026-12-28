@@ -10,6 +10,7 @@ Drop-in adapters enabling 1-line integration with major LLM SDKs:
 Zero external dependencies: 100% Python standard library.
 """
 
+import inspect
 import sys
 import functools
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -157,7 +158,7 @@ def _unmask_payload(sess: Any, payload: Any, _depth: int = 0) -> Any:
         return tuple(_unmask_payload(sess, item, _depth + 1) for item in payload)
     if isinstance(payload, dict):
         out = dict(payload)
-        for key in _TEXT_BLOCK_KEYS + ("content",):
+        for key in _TEXT_BLOCK_KEYS + ("content", "output"):
             if key in out and out[key] is not None:
                 out[key] = _unmask_payload(sess, out[key], _depth + 1)
         if "input" in out and out["input"] is not None:
@@ -207,162 +208,305 @@ def _unmask_openai_tool_calls(sess: Any, tool_calls: Any) -> None:
                 )
 
 
+def _unmask_openai_response(sess: Any, resp: Any) -> Any:
+    choices = resp.get("choices") if isinstance(resp, dict) else getattr(resp, "choices", None)
+    for choice in choices or []:
+        msg = choice.get("message") if isinstance(choice, dict) else getattr(choice, "message", None)
+        if msg is None:
+            continue
+        if isinstance(msg, dict):
+            if "content" in msg and msg["content"] is not None:
+                msg["content"] = _unmask_payload(sess, msg["content"])
+            if msg.get("tool_calls"):
+                _unmask_openai_tool_calls(sess, msg["tool_calls"])
+        else:
+            if hasattr(msg, "content") and msg.content is not None:
+                msg.content = _unmask_payload(sess, msg.content)
+            if getattr(msg, "tool_calls", None):
+                _unmask_openai_tool_calls(sess, msg.tool_calls)
+    return resp
+
+
+def _wrap_sync_stream_unmask(sess: Any, raw_stream: Any):
+    """Incrementally unmask sync OpenAI/Anthropic stream chunks and purge vault on EOF/error."""
+    try:
+        for chunk in raw_stream:
+            if isinstance(chunk, dict):
+                yield _unmask_payload(sess, chunk)
+            else:
+                choices = getattr(chunk, "choices", None)
+                if choices:
+                    for ch in choices:
+                        delta = getattr(ch, "delta", None)
+                        if delta is not None and getattr(delta, "content", None):
+                            delta.content = sess.unmask(delta.content)
+                elif getattr(chunk, "delta", None) is not None:
+                    d = chunk.delta
+                    if getattr(d, "text", None):
+                        d.text = sess.unmask(d.text)
+                yield chunk
+    finally:
+        sess.purge_vault()
+
+
+async def _wrap_async_stream_unmask(sess: Any, raw_stream: Any):
+    """Incrementally unmask async OpenAI/Anthropic stream chunks and purge vault on EOF/error."""
+    try:
+        async for chunk in raw_stream:
+            if isinstance(chunk, dict):
+                yield _unmask_payload(sess, chunk)
+            else:
+                choices = getattr(chunk, "choices", None)
+                if choices:
+                    for ch in choices:
+                        delta = getattr(ch, "delta", None)
+                        if delta is not None and getattr(delta, "content", None):
+                            delta.content = sess.unmask(delta.content)
+                elif getattr(chunk, "delta", None) is not None:
+                    d = chunk.delta
+                    if getattr(d, "text", None):
+                        d.text = sess.unmask(d.text)
+                yield chunk
+    finally:
+        sess.purge_vault()
+
+
+def _prepare_openai_kwargs(sess: Any, pipe: ZeroStackPipeline, kwargs: Dict[str, Any], top_k: Any, strict: bool) -> Dict[str, Any]:
+    messages = kwargs.get("messages", [])
+    tools = kwargs.get("tools", None)
+    masked_messages = []
+    last_user_query = ""
+    for m in messages:
+        m_copy = dict(m)
+        if "content" in m_copy:
+            masked_content, texts, skipped = _mask_content(sess, m_copy["content"], strict=strict)
+            m_copy["content"] = masked_content
+            sess.unmasked_fields_skipped += skipped
+            if m_copy.get("role") == "user" and texts:
+                last_user_query = " ".join(texts)
+        if "tool_calls" in m_copy and m_copy["tool_calls"] is not None:
+            m_copy["tool_calls"] = _mask_tool_calls(sess, m_copy["tool_calls"])
+        masked_messages.append(m_copy)
+    kwargs["messages"] = masked_messages
+    if tools and last_user_query:
+        raw_tools = []
+        for t in tools:
+            if "function" in t:
+                raw_tools.append({
+                    "name": t["function"].get("name"),
+                    "description": t["function"].get("description", ""),
+                    "inputSchema": t["function"].get("parameters", {}),
+                })
+            else:
+                raw_tools.append(t)
+        pruned = sess.prune_tools(last_user_query, raw_tools, top_k=top_k)
+        pruned_names = {t["name"] for t in pruned}
+        kwargs["tools"] = [
+            t for t in tools
+            if t.get("function", {}).get("name") in pruned_names or t.get("name") in pruned_names
+        ]
+    elif tools and pipe.config.enable_policy_guard:
+        kwargs["tools"] = pipe.guard.filter_allowed_tools(tools)
+    if sess.root_span is not None:
+        sess.root_span.set_attribute("privacy.entities_masked", sess.entities_masked)
+        sess.root_span.set_attribute("privacy.unmasked_fields_skipped", sess.unmasked_fields_skipped)
+    return kwargs
+
+
 def wrap_openai(client: Any, pipeline: Optional[ZeroStackPipeline] = None) -> Any:
     """
-    Wraps an OpenAI Python SDK client (`client.chat.completions.create`).
-    Automatically masks prompt messages (strings and content-part arrays), prunes tools via BM25,
-    records W3C telemetry, and unmasks output completion payloads transparently.
+    Wraps sync `OpenAI` and async `AsyncOpenAI` clients (`chat.completions.create` and,
+    when present, `responses.create`). Supports multi-turn sessions, streaming (`stream=True`),
+    tool pruning, W3C tracing, and v2 NFKC+Cf-safe PII masking/unmasking.
     """
     pipe = pipeline or ZeroStackPipeline.create_enterprise(app_name="OpenAIEnterpriseClient")
     orig_create = client.chat.completions.create
+    is_async = inspect.iscoroutinefunction(orig_create)
 
-    @functools.wraps(orig_create)
-    def wrapped_create(*args, **kwargs):
-        session_id = kwargs.pop("zerostack_session_id", "default_openai_session")
-        top_k = kwargs.pop("zerostack_top_k", None)
-        strict = not bool(kwargs.pop("zerostack_allow_unrecognized_content", False))
-        messages = kwargs.get("messages", [])
-        tools = kwargs.get("tools", None)
-
-        with pipe.session(session_id) as sess:
-            # 1. Mask all message content (strings, content-part lists, tool_calls)
-            masked_messages = []
-            last_user_query = ""
-            for m in messages:
-                m_copy = dict(m)
-                if "content" in m_copy:
-                    masked_content, texts, skipped = _mask_content(
-                        sess, m_copy["content"], strict=strict
-                    )
-                    m_copy["content"] = masked_content
-                    sess.unmasked_fields_skipped += skipped
-                    if m_copy.get("role") == "user" and texts:
-                        last_user_query = " ".join(texts)
-                if "tool_calls" in m_copy and m_copy["tool_calls"] is not None:
-                    m_copy["tool_calls"] = _mask_tool_calls(sess, m_copy["tool_calls"])
-                masked_messages.append(m_copy)
-            kwargs["messages"] = masked_messages
-
-            # 2. Prune tools via ZeroGuard policy + HyperGate BM25 if tools are provided
-            if tools and last_user_query:
-                raw_tools = []
-                for t in tools:
-                    if "function" in t:
-                        raw_tools.append({
-                            "name": t["function"].get("name"),
-                            "description": t["function"].get("description", ""),
-                            "inputSchema": t["function"].get("parameters", {})
-                        })
-                    else:
-                        raw_tools.append(t)
-
-                pruned = sess.prune_tools(last_user_query, raw_tools, top_k=top_k)
-                pruned_names = {t["name"] for t in pruned}
-
-                kwargs["tools"] = [
-                    t for t in tools
-                    if t.get("function", {}).get("name") in pruned_names or t.get("name") in pruned_names
-                ]
-            elif tools and pipe.config.enable_policy_guard:
-                kwargs["tools"] = pipe.guard.filter_allowed_tools(tools)
-
-            if sess.root_span is not None:
-                sess.root_span.set_attribute("privacy.entities_masked", sess.entities_masked)
-                sess.root_span.set_attribute("privacy.unmasked_fields_skipped", sess.unmasked_fields_skipped)
-
-            # 3. Execute original call
-            resp = orig_create(*args, **kwargs)
-
-            # 4. Unmask response choices (supports both SDK objects and raw JSON dicts)
-            choices = resp.get("choices") if isinstance(resp, dict) else getattr(resp, "choices", None)
-            for choice in choices or []:
-                msg = choice.get("message") if isinstance(choice, dict) else getattr(choice, "message", None)
-                if msg is None:
-                    continue
-                if isinstance(msg, dict):
-                    if "content" in msg and msg["content"] is not None:
-                        msg["content"] = _unmask_payload(sess, msg["content"])
-                    if msg.get("tool_calls"):
-                        _unmask_openai_tool_calls(sess, msg["tool_calls"])
-                else:
-                    if hasattr(msg, "content") and msg.content is not None:
-                        msg.content = _unmask_payload(sess, msg.content)
-                    if getattr(msg, "tool_calls", None):
-                        _unmask_openai_tool_calls(sess, msg.tool_calls)
-
-            return resp
+    if is_async:
+        @functools.wraps(orig_create)
+        async def wrapped_create(*args, **kwargs):
+            session_id = kwargs.pop("zerostack_session_id", "default_openai_session")
+            top_k = kwargs.pop("zerostack_top_k", None)
+            strict = not bool(kwargs.pop("zerostack_allow_unrecognized_content", False))
+            want_stream = bool(kwargs.get("stream"))
+            with pipe.session(session_id) as sess:
+                kwargs = _prepare_openai_kwargs(sess, pipe, kwargs, top_k, strict)
+                if want_stream:
+                    sess._keep_vault_alive = True
+                resp = await orig_create(*args, **kwargs)
+                if want_stream and hasattr(resp, "__aiter__"):
+                    return _wrap_async_stream_unmask(sess, resp)
+                return _unmask_openai_response(sess, resp)
+    else:
+        @functools.wraps(orig_create)
+        def wrapped_create(*args, **kwargs):
+            session_id = kwargs.pop("zerostack_session_id", "default_openai_session")
+            top_k = kwargs.pop("zerostack_top_k", None)
+            strict = not bool(kwargs.pop("zerostack_allow_unrecognized_content", False))
+            want_stream = bool(kwargs.get("stream"))
+            with pipe.session(session_id) as sess:
+                kwargs = _prepare_openai_kwargs(sess, pipe, kwargs, top_k, strict)
+                if want_stream:
+                    sess._keep_vault_alive = True
+                resp = orig_create(*args, **kwargs)
+                if want_stream and hasattr(resp, "__iter__") and not isinstance(resp, dict):
+                    return _wrap_sync_stream_unmask(sess, resp)
+                return _unmask_openai_response(sess, resp)
 
     client.chat.completions.create = wrapped_create
+
+    # Also wrap OpenAI Responses API (`client.responses.create`) when present
+    responses_obj = getattr(client, "responses", None)
+    orig_resp_create = getattr(responses_obj, "create", None) if responses_obj is not None else None
+    if callable(orig_resp_create):
+        if inspect.iscoroutinefunction(orig_resp_create):
+            @functools.wraps(orig_resp_create)
+            async def wrapped_resp_create(*args, **kwargs):
+                session_id = kwargs.pop("zerostack_session_id", "default_openai_responses_session")
+                strict = not bool(kwargs.pop("zerostack_allow_unrecognized_content", False))
+                with pipe.session(session_id) as sess:
+                    if kwargs.get("instructions") is not None:
+                        kwargs["instructions"], _, _ = _mask_content(sess, kwargs["instructions"], strict=strict)
+                    if kwargs.get("input") is not None:
+                        kwargs["input"], _, _ = _mask_content(sess, kwargs["input"], strict=strict)
+                    resp = await orig_resp_create(*args, **kwargs)
+                    return _unmask_payload(sess, resp)
+        else:
+            @functools.wraps(orig_resp_create)
+            def wrapped_resp_create(*args, **kwargs):
+                session_id = kwargs.pop("zerostack_session_id", "default_openai_responses_session")
+                strict = not bool(kwargs.pop("zerostack_allow_unrecognized_content", False))
+                with pipe.session(session_id) as sess:
+                    if kwargs.get("instructions") is not None:
+                        kwargs["instructions"], _, _ = _mask_content(sess, kwargs["instructions"], strict=strict)
+                    if kwargs.get("input") is not None:
+                        kwargs["input"], _, _ = _mask_content(sess, kwargs["input"], strict=strict)
+                    resp = orig_resp_create(*args, **kwargs)
+                    return _unmask_payload(sess, resp)
+        responses_obj.create = wrapped_resp_create
+
     return client
+
+
+def _prepare_anthropic_kwargs(sess: Any, pipe: ZeroStackPipeline, kwargs: Dict[str, Any], top_k: Any, strict: bool) -> Dict[str, Any]:
+    messages = kwargs.get("messages", [])
+    tools = kwargs.get("tools", None)
+    if "system" in kwargs and kwargs["system"] is not None:
+        masked_sys, _, sys_skipped = _mask_content(sess, kwargs["system"], strict=strict)
+        kwargs["system"] = masked_sys
+        sess.unmasked_fields_skipped += sys_skipped
+    masked_messages = []
+    last_query = ""
+    for m in messages:
+        m_copy = dict(m)
+        if "content" in m_copy:
+            masked_content, texts, skipped = _mask_content(sess, m_copy["content"], strict=strict)
+            m_copy["content"] = masked_content
+            sess.unmasked_fields_skipped += skipped
+            if m_copy.get("role") == "user" and texts:
+                last_query = " ".join(texts)
+        masked_messages.append(m_copy)
+    kwargs["messages"] = masked_messages
+    if tools and last_query:
+        kwargs["tools"] = sess.prune_tools(last_query, tools, top_k=top_k)
+    elif tools and pipe.config.enable_policy_guard:
+        kwargs["tools"] = pipe.guard.filter_allowed_tools(tools)
+    if sess.root_span is not None:
+        sess.root_span.set_attribute("privacy.entities_masked", sess.entities_masked)
+        sess.root_span.set_attribute("privacy.unmasked_fields_skipped", sess.unmasked_fields_skipped)
+    return kwargs
+
+
+def _unmask_anthropic_response(sess: Any, resp: Any) -> Any:
+    raw_content = getattr(resp, "content", None)
+    if isinstance(raw_content, list):
+        for idx, block in enumerate(raw_content):
+            unmasked_block = _unmask_payload(sess, block)
+            if isinstance(block, dict):
+                raw_content[idx] = unmasked_block
+    return resp
 
 
 def wrap_anthropic(client: Any, pipeline: Optional[ZeroStackPipeline] = None) -> Any:
     """
-    Wraps an Anthropic Python SDK client (`client.messages.create`).
-    Transparently masks top-level `system` prompts, multi-block message arrays
-    (including `tool_result` and `tool_use` blocks), prunes tools, and restitutes response blocks.
+    Wraps sync `Anthropic` and async `AsyncAnthropic` clients (`messages.create` and
+    `messages.stream`). Supports multi-turn sessions, streaming, tool pruning, and
+    v2 NFKC+Cf-safe PII masking/unmasking.
     """
     pipe = pipeline or ZeroStackPipeline.create_enterprise(app_name="AnthropicEnterpriseClient")
     orig_create = client.messages.create
+    is_async = inspect.iscoroutinefunction(orig_create)
 
-    @functools.wraps(orig_create)
-    def wrapped_create(*args, **kwargs):
-        session_id = kwargs.pop("zerostack_session_id", "default_anthropic_session")
-        top_k = kwargs.pop("zerostack_top_k", None)
-        strict = not bool(kwargs.pop("zerostack_allow_unrecognized_content", False))
-        messages = kwargs.get("messages", [])
-        tools = kwargs.get("tools", None)
-
-        with pipe.session(session_id) as sess:
-            # 1a. Mask top-level system prompt (str or list of text blocks)
-            if "system" in kwargs and kwargs["system"] is not None:
-                masked_sys, _, sys_skipped = _mask_content(
-                    sess, kwargs["system"], strict=strict
-                )
-                kwargs["system"] = masked_sys
-                sess.unmasked_fields_skipped += sys_skipped
-
-            # 1b. Mask all message content (strings or block arrays incl. tool_result)
-            masked_messages = []
-            last_query = ""
-            for m in messages:
-                m_copy = dict(m)
-                if "content" in m_copy:
-                    masked_content, texts, skipped = _mask_content(
-                        sess, m_copy["content"], strict=strict
-                    )
-                    m_copy["content"] = masked_content
-                    sess.unmasked_fields_skipped += skipped
-                    if m_copy.get("role") == "user" and texts:
-                        last_query = " ".join(texts)
-                masked_messages.append(m_copy)
-            kwargs["messages"] = masked_messages
-
-            # 2. ZeroGuard filtering + BM25 Tool pruning
-            if tools and last_query:
-                pruned = sess.prune_tools(last_query, tools, top_k=top_k)
-                kwargs["tools"] = pruned
-            elif tools and pipe.config.enable_policy_guard:
-                kwargs["tools"] = pipe.guard.filter_allowed_tools(tools)
-
-            if sess.root_span is not None:
-                sess.root_span.set_attribute("privacy.entities_masked", sess.entities_masked)
-                sess.root_span.set_attribute("privacy.unmasked_fields_skipped", sess.unmasked_fields_skipped)
-
-            # 3. Execute original call
-            resp = orig_create(*args, **kwargs)
-
-            # 4. Unmask response blocks (text, thinking, tool_use inputs, or dicts)
-            raw_content = getattr(resp, "content", None)
-            if isinstance(raw_content, list):
-                for idx, block in enumerate(raw_content):
-                    unmasked_block = _unmask_payload(sess, block)
-                    if isinstance(block, dict):
-                        raw_content[idx] = unmasked_block
-
-            return resp
+    if is_async:
+        @functools.wraps(orig_create)
+        async def wrapped_create(*args, **kwargs):
+            session_id = kwargs.pop("zerostack_session_id", "default_anthropic_session")
+            top_k = kwargs.pop("zerostack_top_k", None)
+            strict = not bool(kwargs.pop("zerostack_allow_unrecognized_content", False))
+            want_stream = bool(kwargs.get("stream"))
+            with pipe.session(session_id) as sess:
+                kwargs = _prepare_anthropic_kwargs(sess, pipe, kwargs, top_k, strict)
+                if want_stream:
+                    sess._keep_vault_alive = True
+                resp = await orig_create(*args, **kwargs)
+                if want_stream and hasattr(resp, "__aiter__"):
+                    return _wrap_async_stream_unmask(sess, resp)
+                return _unmask_anthropic_response(sess, resp)
+    else:
+        @functools.wraps(orig_create)
+        def wrapped_create(*args, **kwargs):
+            session_id = kwargs.pop("zerostack_session_id", "default_anthropic_session")
+            top_k = kwargs.pop("zerostack_top_k", None)
+            strict = not bool(kwargs.pop("zerostack_allow_unrecognized_content", False))
+            want_stream = bool(kwargs.get("stream"))
+            with pipe.session(session_id) as sess:
+                kwargs = _prepare_anthropic_kwargs(sess, pipe, kwargs, top_k, strict)
+                if want_stream:
+                    sess._keep_vault_alive = True
+                resp = orig_create(*args, **kwargs)
+                if want_stream and hasattr(resp, "__iter__") and not isinstance(resp, dict):
+                    return _wrap_sync_stream_unmask(sess, resp)
+                return _unmask_anthropic_response(sess, resp)
 
     client.messages.create = wrapped_create
+
+    orig_stream = getattr(client.messages, "stream", None)
+    if callable(orig_stream):
+        @functools.wraps(orig_stream)
+        def wrapped_stream(*args, **kwargs):
+            session_id = kwargs.pop("zerostack_session_id", "default_anthropic_stream_session")
+            top_k = kwargs.pop("zerostack_top_k", None)
+            strict = not bool(kwargs.pop("zerostack_allow_unrecognized_content", False))
+            sess = pipe.session(session_id)
+            sess.__enter__()
+            sess._keep_vault_alive = True
+            try:
+                kwargs = _prepare_anthropic_kwargs(sess, pipe, kwargs, top_k, strict)
+                cm = orig_stream(*args, **kwargs)
+            except Exception as exc:
+                sess.__exit__(type(exc), exc, exc.__traceback__)
+                raise
+
+            class _GuardedStreamCM:
+                def __enter__(self_cm):
+                    s = cm.__enter__()
+                    orig_text = getattr(s, "text_stream", None)
+                    if orig_text is not None:
+                        s.text_stream = (sess.unmask(t) for t in orig_text)
+                    return s
+
+                def __exit__(self_cm, et, ev, tb):
+                    try:
+                        return cm.__exit__(et, ev, tb)
+                    finally:
+                        sess.purge_vault()
+                        sess.__exit__(et, ev, tb)
+
+            return _GuardedStreamCM()
+
+        client.messages.stream = wrapped_stream
+
     return client
 
 

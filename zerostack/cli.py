@@ -80,6 +80,7 @@ def main():
     init_parser.add_argument("--level", type=int, required=True, choices=[0, 1, 2, 3], help="Maturity level (0..3)")
     init_parser.add_argument("--dir", required=True, help="Target configuration directory")
     init_parser.add_argument("--force", action="store_true", help="Overwrite existing scaffold files")
+    init_parser.add_argument("--group-readable", action="store_true", help="Write configs 0o640 (for container bind mounts) instead of 0o600")
     init_parser.add_argument("--json", action="store_true", help="Emit stable JSON output")
 
     # arb-report (Gate G5 Architecture Review Board Report)
@@ -133,9 +134,11 @@ def main():
     gw_serve.add_argument("--host", default="127.0.0.1", help="Loopback bind host (default: 127.0.0.1)")
     gw_serve.add_argument("--port", type=int, default=8787, help="Loopback bind port (default: 8787)")
     gw_serve.add_argument("--unix-socket", default=None, help="Optional 0o600 Unix domain socket path")
-    gw_serve.add_argument("--budget-db", default=None, help="Optional BudgetLedgerV2 SQLite DB path")
+    gw_serve.add_argument("--budget-db", default=None, help="Optional BudgetLedgerV2 SQLite DB path (or set ZEROSTACK_POSTGRES_DSN)")
     gw_serve.add_argument("--allow-unbudgeted", action="store_true", help="Allow serving without budget ledger")
     gw_serve.add_argument("--allow-unauth-loopback", action="store_true", help="Allow unauthenticated local loopback mode")
+    gw_serve.add_argument("--bind-container", action="store_true", help="Permit non-loopback container bind (requires auth)")
+    gw_serve.add_argument("--ca-bundle", default=None, help="Optional custom TLS CA bundle path for corporate proxies")
     gw_serve.add_argument("--disable-sse", action="store_true", help="Disable SSE stream transport")
     gw_serve.add_argument("--validate-only", action="store_true", help="Validate config without binding a socket")
     gw_serve.add_argument("--json", action="store_true", help="Emit stable JSON output")
@@ -151,7 +154,7 @@ def main():
         if as_json:
             import json as _json
             print(_json.dumps({
-                "zerostack_version": "2.0.0",
+                "zerostack_version": "2.1.0",
                 "all_passed": res["all_passed"],
                 "checks": [
                     {"name": name, "passed": ok, "detail": detail}
@@ -163,11 +166,15 @@ def main():
     elif args.command == "check":
         import subprocess
         check_script = REPO_ROOT / "scripts" / "zerostack-check"
-        cmd = [sys.executable, str(check_script)]
-        if args.verbose:
-            cmd.append("--verbose")
-        ret = subprocess.run(cmd).returncode
-        sys.exit(ret)
+        if check_script.is_file():
+            cmd = [sys.executable, str(check_script)]
+            if args.verbose:
+                cmd.append("--verbose")
+            ret = subprocess.run(cmd).returncode
+            sys.exit(ret)
+        # Wheel-safe fallback when installed without repo scripts/
+        res = run_doctor_audit(quiet=False)
+        sys.exit(0 if res["all_passed"] else 1)
 
     elif args.command == "stress":
         loader = unittest.TestLoader()
@@ -262,7 +269,7 @@ def main():
         import json as _json
         from zerostack.init_scaffold import InitScaffoldError, scaffold_level
         try:
-            res = scaffold_level(args.dir, args.level, force=bool(args.force))
+            res = scaffold_level(args.dir, args.level, force=bool(args.force), group_readable=bool(args.group_readable))
             if args.json:
                 print(_json.dumps(res.to_dict(), indent=2))
             else:
@@ -399,13 +406,15 @@ def main():
                 budget_db=args.budget_db,
                 allow_unbudgeted=bool(args.allow_unbudgeted),
                 allow_unauth_loopback=bool(args.allow_unauth_loopback),
+                bind_container=bool(args.bind_container),
+                ca_bundle=args.ca_bundle,
                 enable_sse=not bool(args.disable_sse),
             )
             if args.validate_only:
                 if args.json:
                     print(_json.dumps(val.to_dict(), indent=2))
                 else:
-                    print(f"gateway_ready={val.ready} routes={val.routes_loaded} egress_rules={val.egress_rules_loaded} sse={val.sse_enabled}")
+                    print(f"gateway_ready={val.ready} routes={val.routes_loaded} egress_rules={val.egress_rules_loaded} auth={val.auth_enabled} sse={val.sse_enabled} postgres={val.postgres_enabled}")
                     for err in val.errors:
                         print(f"  ERROR: {err}", file=sys.stderr)
                     for warn in val.warnings:
@@ -426,6 +435,8 @@ def main():
                 budget_db=args.budget_db,
                 allow_unbudgeted=bool(args.allow_unbudgeted),
                 allow_unauth_loopback=bool(args.allow_unauth_loopback),
+                bind_container=bool(args.bind_container),
+                ca_bundle=args.ca_bundle,
                 enable_sse=not bool(args.disable_sse),
             )
             sys.exit(0)
@@ -436,31 +447,31 @@ def main():
     elif args.command == "version":
         manifest = {
             "name": "ZeroStack",
-            "version": "2.0.0",
+            "version": "2.1.0",
             "release_channel": "Enterprise GA Release",
             "runtime_dependencies": 0,
             "packages": {
-                "ZeroMCP": "1.0.0-rc1",
-                "ZeroLeak": "1.0.0-rc1",
-                "ZeroGuard": "0.1.0",
-                "ZeroLoop": "1.0.0-rc1",
-                "HyperGate": "0.1.0",
-                "AgentTrace": "1.0.0-rc1",
+                "ZeroMCP": "2.1.0",
+                "ZeroLeak": "2.1.0",
+                "ZeroGuard": "2.1.0",
+                "ZeroLoop": "2.1.0",
+                "HyperGate": "2.1.0",
+                "AgentTrace": "2.1.0",
             },
         }
         if args.json:
             import json as _json
             print(_json.dumps(manifest, indent=2))
         else:
-            print("ZeroStack v2.0.0 (Enterprise GA Release)")
+            print("ZeroStack v2.1.0 (Enterprise GA Release)")
             print("Governing Ecosystem Packages:")
-            print("  - ZeroMCP    v1.0.0-rc1 (MCP 2024-11-05 Fast-Path JSON-RPC 2.0)")
-            print("  - ZeroLeak   v1.0.0-rc1 (Sub-millisecond PII Tokenization Vault)")
-            print("  - ZeroGuard  v0.1.0     (Deterministic Policy Firewall & Skill Typechecker)")
-            print("  - ZeroLoop   v1.0.0-rc1 (Crash-Proof Durable SQLite WAL State Machine)")
-            print("  - HyperGate  v0.1.0     (BM25 Tool Pruner & Circuit Breaker Gateway)")
-            print("  - AgentTrace v1.0.0-rc1 (W3C Distributed Tracing & OTLP Sinks)")
-            print("Runtime Dependencies: 0 (100% Python Standard Library)")
+            print("  - ZeroMCP    v2.1.0 (MCP 2024-11-05 Fast-Path JSON-RPC 2.0)")
+            print("  - ZeroLeak   v2.1.0 (Sub-millisecond PII Tokenization Vault)")
+            print("  - ZeroGuard  v2.1.0 (Deterministic Policy Firewall & Skill Typechecker)")
+            print("  - ZeroLoop   v2.1.0 (Crash-Proof Durable SQLite WAL State Machine)")
+            print("  - HyperGate  v2.1.0 (BM25 Tool Pruner, Pinned SSE & Cloud Auth Gateway)")
+            print("  - AgentTrace v2.1.0 (W3C Distributed Tracing & OTLP Sinks)")
+            print("Runtime Dependencies: 0 (100% Python Standard Library; optional [enterprise] extras)")
         sys.exit(0)
 
 

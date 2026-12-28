@@ -135,10 +135,18 @@ def _build_level_files(level: int) -> Dict[str, str]:
         "aliases": {
             "default": "gpt-4o-mini",
             "reasoning": "${REASONING_MODEL_ALIAS}",
+            "claude": "claude-sonnet-4-20250514",
+        },
+        "pricing_micro_usd_per_1k": {
+            "gpt-4o-mini": {"input": 150, "output": 600},
+            "claude-sonnet-4-20250514": {"input": 3000, "output": 15000},
         },
         "openai_force_store_false": True,
     }, indent=2) + "\n"
 
+    import time as _t_init
+    _now_ms = int(_t_init.time() * 1000)
+    _exp_ms = _now_ms + 90 * 24 * 60 * 60 * 1000
     files["retention_policy.json"] = json.dumps({
         "schema_version": 1,
         "strict_mode": True,
@@ -148,13 +156,46 @@ def _build_level_files(level: int) -> Dict[str, str]:
                 "provider": "openai",
                 "protocol": "openai",
                 "endpoint": "/v1/chat/completions",
+                "upstream_url": "https://api.openai.com/v1/chat/completions",
                 "model": "gpt-4o-mini",
                 "region": "us",
                 "account_or_project": "${OPENAI_ACCOUNT_ID}",
                 "owner": "platform-security",
                 "zdr_contractual_attestation_ref": "${ZDR_ATTESTATION_REF}",
-                "feature_eligibility": ["chat_completions"],
-            }
+                "verified_at_ms": _now_ms,
+                "expires_at_ms": _exp_ms,
+                "feature_eligibility": ["chat_completions", "streaming", "tools"],
+            },
+            {
+                "route_id": "primary-openai-responses",
+                "provider": "openai",
+                "protocol": "openai_responses",
+                "endpoint": "/v1/responses",
+                "upstream_url": "https://api.openai.com/v1/responses",
+                "model": "gpt-4o-mini",
+                "region": "us",
+                "account_or_project": "${OPENAI_ACCOUNT_ID}",
+                "owner": "platform-security",
+                "zdr_contractual_attestation_ref": "${ZDR_ATTESTATION_REF}",
+                "verified_at_ms": _now_ms,
+                "expires_at_ms": _exp_ms,
+                "feature_eligibility": ["responses", "streaming"],
+            },
+            {
+                "route_id": "primary-anthropic",
+                "provider": "anthropic",
+                "protocol": "anthropic",
+                "endpoint": "/v1/messages",
+                "upstream_url": "https://api.anthropic.com/v1/messages",
+                "model": "claude-sonnet-4-20250514",
+                "region": "us",
+                "account_or_project": "${ANTHROPIC_ACCOUNT_ID}",
+                "owner": "platform-security",
+                "zdr_contractual_attestation_ref": "${ZDR_ATTESTATION_REF}",
+                "verified_at_ms": _now_ms,
+                "expires_at_ms": _exp_ms,
+                "feature_eligibility": ["messages", "streaming", "tools"],
+            },
         ],
     }, indent=2) + "\n"
 
@@ -309,8 +350,9 @@ def scaffold_level(
     level: int,
     *,
     force: bool = False,
+    group_readable: bool = False,
 ) -> InitScaffoldResult:
-    """Writes secret-free ZeroStack v2.0 config scaffold for maturity level 0..3."""
+    """Writes secret-free ZeroStack v2.1 config scaffold for maturity level 0..3."""
     if type(level) is not int or level not in (0, 1, 2, 3):
         raise InitScaffoldError("INIT_INVALID_LEVEL", f"level must be integer 0, 1, 2, or 3 (got {level!r})")
     if type(force) is not bool:
@@ -328,7 +370,7 @@ def scaffold_level(
     # Compute deterministic RFC 8785 manifest digest over filenames + contents
     manifest_body = {
         "schema_version": 1,
-        "zerostack_version": "2.0.0",
+        "zerostack_version": "2.1.0",
         "maturity_level": level,
         "file_digests": {
             name: jcs_sha256({"content": content})
@@ -357,8 +399,12 @@ def scaffold_level(
     if not dest.exists():
         dest.mkdir(parents=True, mode=0o700, exist_ok=True)
     written: List[str] = []
+    mode = 0o640 if group_readable else 0o600
     for name in sorted(files):
-        _atomic_write_0600(dest / name, files[name], allow_overwrite=force)
+        fp = dest / name
+        _atomic_write_0600(fp, files[name], allow_overwrite=force)
+        if mode != 0o600:
+            os.chmod(fp, mode)
         written.append(name)
     _fsync_dir(dest)
 

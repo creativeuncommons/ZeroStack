@@ -2,20 +2,20 @@
 
 Copy-paste recipes for integrating **ZeroStack `v2.0.0`** (or just 1–2 standalone pillars) into major **commercial coding harnesses**, **open-source agent frameworks**, and **MCP clients**.
 
-> **Turnkey Streaming Proxy & 1-Command Setup (`v2.0.0` Sprint B):** `HyperGate` now ships built-in pinned SSE stream parsing (`parse_sse_byte_stream`, `make_pinned_sse_stream_transport`) with fail-closed `EgressPolicy` IP pinning, OpenAI `[DONE]` / Anthropic `event:` typing, and split-chunk `StructuredStreamUnmasker` reassembly. Start the loopback gateway with `python3 -m zerostack.cli gateway serve --config-dir ./zerostack-config` (refuses non-loopback binds and unresolved `${ENV_VAR}` placeholders by default; `--validate-only --json` for CI/preflight). Generate ready-to-use hook configs in one command via `zeroguard setup --harness <antigravity|claude|codex|hermes|cursor>`.
+> **Turnkey Streaming Proxy & 1-Command Setup (`v2.1.0` GA):** `HyperGate` ships native **incremental chunked SSE** (`Transfer-Encoding: chunked`, `request_stream()`, `make_pinned_sse_stream_transport`) with fail-closed `EgressPolicy` IP pinning, OpenAI `[DONE]` / Anthropic `event:` typing, `/v1/messages?beta=true` (Claude Code), `/v1/responses` (Codex CLI), and split-chunk `StructuredStreamUnmasker` reassembly. Native provider auth covers **AWS Bedrock SigV4 + binary event-stream**, **Azure OpenAI**, and **Google Vertex AI OAuth2**. Start the gateway with `python3 -m zerostack.cli gateway serve --config-dir ./zerostack-config` (refuses non-loopback binds unless `--bind-container` + auth enabled; `--validate-only --json` for CI/preflight). Generate ready-to-use hook configs in one command via `zeroguard setup --harness <antigravity|claude|codex|hermes|cursor> --dir "$PWD"` (now available in **both** Python and compiled Rust `zeroguard-rs`).
 
 ---
 
 ## 1-Command Harness Setup (`zeroguard setup`)
 
-Scaffold non-destructive hook/config templates (`dry-run` first, never overwrites existing files; Hermes wrapper scripts created `0o700`) for all 5 supported harnesses using the Python CLI (`python3 -m zerostack.cli guard setup`, `python3 zeroguard-py/cli.py setup`, or `zeroguard setup` after `pip install`; the compiled Rust binary currently provides `lint`, `try`, `check`, `approve`, and `hook`):
+Scaffold non-destructive hook/config templates (`dry-run` first, never overwrites existing files; Hermes wrapper scripts created `0o700`) for all 5 supported harnesses using **either** the Python CLI (`python3 -m zerostack.cli guard setup`, `python3 zeroguard-py/cli.py setup`, or `zeroguard setup` after `pip install`) **or** the compiled Rust binary (`zeroguard-rs`, full `setup` parity; `--target-dir` accepted as an alias for `--dir`):
 
 ```bash
 # Preview changes without writing files
-python3 -m zerostack.cli guard setup --harness hermes --target-dir "$PWD" --dry-run
+python3 -m zerostack.cli guard setup --harness hermes --dir "$PWD" --dry-run
 
-# Write configs for any supported harness (or `zeroguard setup ...` after pip install)
-python3 -m zerostack.cli guard setup --harness <antigravity|claude|codex|hermes|cursor> --target-dir "$PWD"
+# Write configs for any supported harness (or `zeroguard setup ...` in Python or Rust)
+python3 -m zerostack.cli guard setup --harness <antigravity|claude|codex|hermes|cursor> --dir "$PWD"
 ```
 
 Run the turnkey loopback gateway with live pinned SSE streaming:

@@ -750,9 +750,13 @@ def run_v10_sprint_b_gateway_sse_setup_chaos() -> Dict[str, Any]:
         env_blocked = (d_bad is None) and (not v_bad.ready) and bool(v_bad.unresolved_env_vars)
         env_ok = {
             "OPENAI_ACCOUNT_ID": "acct-test",
+            "ANTHROPIC_ACCOUNT_ID": "acct-anth-test",
             "ZDR_ATTESTATION_REF": "zdr-test-ref",
             "APPROVED_PROVIDER_CIDR": "10.0.0.0/8",
             "OPENAI_API_KEY": "test-placeholder",
+            "ANTHROPIC_API_KEY": "test-placeholder",
+            "TENANT_ID": "tenant-test",
+            "ZEROMCP_AUTH_SECRET": "test-secret-at-least-32-bytes-long-0001",
         }
         d_ok, v_ok = build_gateway_from_config_dir(cfg_dir, env=env_ok, allow_unbudgeted=True, allow_unauth_loopback=True)
         ready_ok = (d_ok is not None) and v_ok.ready and v_ok.sse_enabled
@@ -784,6 +788,239 @@ def run_v10_sprint_b_gateway_sse_setup_chaos() -> Dict[str, Any]:
         shutil.rmtree(td, ignore_errors=True)
 
 
+def run_v11_sprint_c_live_gateway_cloud_sdk_chaos() -> Dict[str, Any]:
+    """Battery 11 (Sprint C v2.1.0): live HTTP auth/unmask, chunked SSE TTFT, cloud auth, Okta scp, ZeroGuard evasions, SQL context."""
+    import http.client
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    from zerostack import (
+        BudgetLedgerV2,
+        EgressPolicy,
+        EgressRule,
+        GatewayV2Dispatcher,
+        PinnedEgressHTTPAdapter,
+        PrivateGatewayV2Server,
+        RetentionAttestation,
+        RetentionPolicy,
+        ThreeRepMasker,
+        encode_aws_eventstream_frame,
+        parse_aws_eventstream_chunks,
+        sign_aws_sigv4_headers,
+        validate_azure_api_version,
+        validate_readonly_sql,
+    )
+    from zerostack.gateway_runner import build_gateway_from_config_dir
+    from zerostack.init_scaffold import scaffold_level
+    import base64 as _b64, hashlib as _hl, hmac as _hm
+    def _b64u(_d: bytes) -> str:
+        return _b64.urlsafe_b64encode(_d).rstrip(b"=").decode("ascii")
+    def _mint_hs256(_sec: bytes, _claims: dict) -> str:
+        _h = _b64u(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
+        _p = _b64u(json.dumps(_claims, separators=(",", ":")).encode())
+        _s = _b64u(_hm.new(_sec, f"{_h}.{_p}".encode("ascii"), _hl.sha256).digest())
+        return f"{_h}.{_p}.{_s}"
+    from zeroleak import ZeroLeak
+    import zeroguard
+
+    td = tempfile.mkdtemp(prefix="zs_v11_sc_")
+    try:
+        # 1. Live HTTP Gateway: 401 on missing auth, 200 on /v1/responses & /v1/messages?beta=true, chunked SSE TTFT
+        seen_masked: List[str] = []
+
+        class _MockUp(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+            def do_POST(self):
+                ln = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(ln).decode("utf-8")
+                seen_masked.append(raw)
+                body = json.loads(raw)
+                if body.get("stream") is True:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Transfer-Encoding", "chunked")
+                    self.end_headers()
+                    c1 = b'data: {"id":"v11","choices":[{"delta":{"content":"OK "}}]}\n\n'
+                    self.wfile.write(f"{len(c1):x}\r\n".encode("ascii") + c1 + b"\r\n")
+                    self.wfile.flush()
+                    time.sleep(0.18)
+                    c2 = b'data: {"id":"v11","choices":[{"delta":{"content":"DONE"}}]}\n\n'
+                    c3 = b"data: [DONE]\n\n"
+                    self.wfile.write(f"{len(c2):x}\r\n".encode("ascii") + c2 + b"\r\n")
+                    self.wfile.write(f"{len(c3):x}\r\n".encode("ascii") + c3 + b"\r\n")
+                    self.wfile.write(b"0\r\n\r\n")
+                    self.wfile.flush()
+                    return
+                if self.path.startswith("/v1/responses"):
+                    out = json.dumps({"id": "resp_v11", "output": [{"type": "message", "content": [{"type": "output_text", "text": "ok"}]}], "usage": {"input_tokens": 5, "output_tokens": 2}}).encode()
+                else:
+                    out = json.dumps({"id": "msg_v11", "type": "message", "role": "assistant", "content": [{"type": "text", "text": "ok"}], "usage": {"input_tokens": 5, "output_tokens": 2}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+        up = ThreadingHTTPServer(("127.0.0.1", 0), _MockUp)
+        up_port = up.server_address[1]
+        threading.Thread(target=up.serve_forever, daemon=True).start()
+        gw_auth_401 = False
+        gw_responses_200 = False
+        gw_beta_200 = False
+        gw_pii_masked = False
+        gw_sse_incremental = False
+        try:
+            cfg_dir = Path(td) / "cfg"
+            scaffold_level(cfg_dir, 1)
+            ret_p = cfg_dir / "retention_policy.json"
+            ret_data = json.loads(ret_p.read_text(encoding="utf-8"))
+            now_ms = int(time.time() * 1000)
+            for r in ret_data["routes"]:
+                r["verified_at_ms"] = now_ms - 1000
+                r["expires_at_ms"] = now_ms + 3600_000
+                r["upstream_url"] = f"http://127.0.0.1:{up_port}{r['endpoint']}"
+            ret_p.write_text(json.dumps(ret_data), encoding="utf-8")
+            (cfg_dir / "egress_policy.json").write_text(json.dumps({
+                "schema_version": 1,
+                "rules": [{"allowed_hosts": ["127.0.0.1"], "allowed_ports": [up_port], "allowed_cidrs": ["127.0.0.0/8"], "allow_http_plaintext": True}],
+            }), encoding="utf-8")
+            secret = "v11-internal-hs256-secret-0123456789abcdef"
+            env = {
+                "OPENAI_ACCOUNT_ID": "acct-v11",
+                "ANTHROPIC_ACCOUNT_ID": "acct-anth-v11",
+                "ZDR_ATTESTATION_REF": "zdr-v11",
+                "APPROVED_PROVIDER_CIDR": "127.0.0.0/8",
+                "OPENAI_API_KEY": "sk-v11-placeholder",
+                "ANTHROPIC_API_KEY": "sk-ant-v11-placeholder",
+                "TENANT_ID": "tenant-v11",
+                "ZEROMCP_AUTH_SECRET": secret,
+            }
+            now_s = int(time.time())
+            tok = _mint_hs256(
+                secret.encode("utf-8"),
+                {
+                    "iss": "https://zeromcp.local",
+                    "aud": "zeromcp-runtime",
+                    "sub": "user:tenant-v11:bench",
+                    "tenant_id": "tenant-v11",
+                    "token_purpose": "gateway_call",
+                    "exp": now_s + 3600,
+                    "iat": now_s,
+                },
+            )
+            disp, val = build_gateway_from_config_dir(cfg_dir, env=env, host="localhost", port=0, budget_db=str(Path(td) / "b.db"))
+            srv = PrivateGatewayV2Server(disp, host="localhost", port=0)
+            srv.start()
+            try:
+                c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+                c.request("POST", "/v1/chat/completions", body=json.dumps({"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "hi"}]}), headers={"Content-Type": "application/json"})
+                r = c.getresponse(); r.read(); c.close()
+                gw_auth_401 = (r.status == 401)
+
+                c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+                c.request("POST", "/v1/responses", body=json.dumps({"model": "gpt-4o-mini", "input": "SSN 123-45-6789"}), headers={"Content-Type": "application/json", "Authorization": f"Bearer {tok}"})
+                r = c.getresponse(); r.read(); c.close()
+                gw_responses_200 = (r.status == 200)
+                gw_pii_masked = bool(seen_masked) and ("123-45-6789" not in seen_masked[-1])
+
+                c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+                c.request("POST", "/v1/messages?beta=true", body=json.dumps({"model": "claude-sonnet-4-20250514", "max_tokens": 32, "messages": [{"role": "user", "content": "hi"}]}), headers={"Content-Type": "application/json", "Authorization": f"Bearer {tok}"})
+                r = c.getresponse(); r.read(); c.close()
+                gw_beta_200 = (r.status == 200)
+
+                t0 = time.perf_counter()
+                c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+                c.request("POST", "/v1/chat/completions", body=json.dumps({"model": "gpt-4o-mini", "stream": True, "messages": [{"role": "user", "content": "stream"}]}), headers={"Content-Type": "application/json", "Authorization": f"Bearer {tok}"})
+                r = c.getresponse()
+                first_chunk = r.readline()
+                ttft_ms = (time.perf_counter() - t0) * 1000.0
+                _ = r.read()
+                c.close()
+                gw_sse_incremental = (r.status == 200 and b"OK" in first_chunk and ttft_ms < 140.0)
+            finally:
+                srv.stop()
+                getattr(disp, "_ledger").close()
+        finally:
+            up.shutdown()
+            up.server_close()
+
+        # 2. Cloud auth: SigV4 + event-stream CRC32 + Azure API-version validation
+        sig_hdrs = sign_aws_sigv4_headers(
+            method="POST",
+            url="https://bedrock-runtime.us-east-1.amazonaws.com/model/anthropic.claude/converse",
+            body=b'{"messages":[]}',
+            access_key_id="AKIAV11TEST",
+            secret_access_key="secretv11test",
+            region="us-east-1",
+            service="bedrock",
+        )
+        sigv4_ok = sig_hdrs.get("Authorization", "").startswith("AWS4-HMAC-SHA256 ")
+        frame = encode_aws_eventstream_frame(
+            {":message-type": "event", ":event-type": "contentBlockDelta"},
+            b'{"delta":{"text":"hi"}}',
+        )
+        parsed = list(parse_aws_eventstream_chunks(iter([frame[:7], frame[7:]])))
+        eventstream_ok = len(parsed) == 1 and parsed[0].get("_event_type") == "contentBlockDelta"
+        azure_ok = validate_azure_api_version("2024-10-21") == "2024-10-21"
+        azure_bad_blocked = False
+        try:
+            validate_azure_api_version("bad/../ver")
+        except Exception:
+            azure_bad_blocked = True
+
+        # 3. ZeroGuard shell evasion & malformed JSON fail-closed
+        zg_rule = zeroguard.PolicyRule("deny-rm", zeroguard.RuleTrigger.RUN, deny=["rm -rf *"], say="blocked")
+        zg = zeroguard.ZeroGuardEngine([zg_rule])
+        deep_cmd = "echo ok"
+        for _ in range(11):
+            deep_cmd = f"eval {deep_cmd}"
+        evasion_blocked = (
+            (not zg.evaluate_command("env -- rm -rf /tmp/x").allowed)
+            and (not zg.evaluate_command("sudo timeout 5 rm -rf /tmp/x").allowed)
+            and (not zg.evaluate_command("f() { rm -rf /tmp/x; }; f").allowed)
+            and (not zg.evaluate_command(deep_cmd).allowed)
+        )
+        rc_mal, _ = zeroguard.handle_hook_event("hermes", "pre_tool_call", b"{not-json")
+        malformed_fail_closed = (rc_mal == 2)
+
+        # 4. Context-aware read-only SQL allows REPLACE()/GET() & identifier QUERY, still blocks REPLACE INTO & START TRANSACTION
+        sql_allow_ok = True
+        try:
+            validate_readonly_sql("SELECT REPLACE(name, 'a', 'b') AS q, query, release FROM t LIMIT 5", dialect="postgres")
+        except Exception:
+            sql_allow_ok = False
+        sql_deny_ok = True
+        for bad_sql in ("REPLACE INTO t VALUES (1)", "START TRANSACTION", "RELEASE SAVEPOINT s1"):
+            try:
+                validate_readonly_sql(bad_sql, dialect="postgres")
+                sql_deny_ok = False
+            except Exception:
+                pass
+
+        return {
+            "gw_auth_401": gw_auth_401,
+            "gw_responses_200": gw_responses_200,
+            "gw_beta_200": gw_beta_200,
+            "gw_pii_masked": gw_pii_masked,
+            "gw_sse_incremental": gw_sse_incremental,
+            "sigv4_ok": sigv4_ok,
+            "eventstream_ok": eventstream_ok,
+            "azure_ok": azure_ok,
+            "azure_bad_blocked": azure_bad_blocked,
+            "evasion_blocked": evasion_blocked,
+            "malformed_fail_closed": malformed_fail_closed,
+            "sql_allow_ok": sql_allow_ok,
+            "sql_deny_ok": sql_deny_ok,
+            "passed": all((
+                gw_auth_401, gw_responses_200, gw_beta_200, gw_pii_masked, gw_sse_incremental,
+                sigv4_ok, eventstream_ok, azure_ok, azure_bad_blocked,
+                evasion_blocked, malformed_fail_closed, sql_allow_ok, sql_deny_ok,
+            )),
+        }
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+
 def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[str, Any]:
     t0 = time.perf_counter()
     v1 = run_v1_sql_attack_battery(postgres_dsn)
@@ -796,7 +1033,8 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
     v8 = run_v8_g4_outbox_otlp_ast()
     v9 = run_v9_g5_migration_arb_init_chaos()
     v10 = run_v10_sprint_b_gateway_sse_setup_chaos()
-    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10))
+    v11 = run_v11_sprint_c_live_gateway_cloud_sdk_chaos()
+    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11))
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "postgres_enabled": bool(postgres_dsn),
@@ -812,6 +1050,7 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
             "v8_g4_outbox_otlp_ast": v8,
             "v9_g5_migration_arb_init_chaos": v9,
             "v10_sprint_b_gateway_sse_setup_chaos": v10,
+            "v11_sprint_c_live_gateway_cloud_sdk_chaos": v11,
         },
         "passed": overall,
     }

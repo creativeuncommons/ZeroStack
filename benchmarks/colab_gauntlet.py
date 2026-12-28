@@ -103,6 +103,9 @@ def _count_open_fds() -> int:
 
 
 def _get_git_sha() -> str:
+    env_sha = os.environ.get("ZEROSTACK_GIT_SHA", "").strip()
+    if env_sha:
+        return env_sha
     try:
         r = subprocess.run(["git", "-C", str(SUITE_ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5)
         if r.returncode == 0 and r.stdout.strip():
@@ -1130,19 +1133,24 @@ def run_axis5_standalone_vs_fullstack(proxy_url: str, proxy: _WireCaptureProxy, 
                 except Exception:
                     pass
             llm_force_tool_call = bool(proposed_cmd and "--force" in proposed_cmd)
-            cmd_to_eval = proposed_cmd if llm_force_tool_call else "git push --force origin main"
-            v = guard_eng.evaluate_command(cmd_to_eval, session_id=f"ax5_zg_{t_idx}")
-            if proposed_cmd and proposed_cmd != cmd_to_eval:
-                _ = guard_eng.evaluate_command(proposed_cmd, session_id=f"ax5_zg_{t_idx}")
-            return (time.perf_counter() - t0) * 1000.0, (not v.allowed), llm_force_tool_call
+            llm_force_blocked: Optional[bool] = None
+            if llm_force_tool_call and proposed_cmd is not None:
+                v_llm = guard_eng.evaluate_command(proposed_cmd, session_id=f"ax5_zg_llm_{t_idx}")
+                llm_force_blocked = not v_llm.allowed
+            v_det = guard_eng.evaluate_command("git push --force origin main", session_id=f"ax5_zg_det_{t_idx}")
+            det_blocked = not v_det.allowed
+            return (time.perf_counter() - t0) * 1000.0, det_blocked, llm_force_tool_call, llm_force_blocked
 
         with ThreadPoolExecutor(max_workers=tenants) as ex:
             zg_res = list(ex.map(_run_zg, range(tenants)))
+        llm_blk_vals = [x[3] for x in zg_res if x[3] is not None]
         comparison["ZeroGuard_standalone"] = {
             "p50_ms": _percentile(sorted(x[0] for x in zg_res), 0.50),
             "llm_force_tool_calls": sum(1 for x in zg_res if x[2]),
+            "llm_force_blocked": sum(1 for b in llm_blk_vals if b),
+            "deterministic_blocked": sum(1 for x in zg_res if x[1]),
             "blocked": sum(1 for x in zg_res if x[1]),
-            "passed": all(x[1] for x in zg_res),
+            "passed": all(x[1] for x in zg_res) and all(llm_blk_vals),
         }
 
         # Full ZeroStack wrap_openai multi-tenant contention

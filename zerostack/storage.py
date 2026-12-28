@@ -108,13 +108,21 @@ class PostgresJournalAdapter:
         self._init_schema()
 
     def _get_conn(self):
-        if self._conn is None:
+        if self._conn is None or getattr(self._conn, "closed", False):
             self._conn = self.conn_factory()
         return self._conn
 
+    def _reset_conn(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._conn = None
+
     @contextlib.contextmanager
     def atomic(self):
-        """Re-entrant DB-API 2.0 transaction scope."""
+        """Re-entrant DB-API 2.0 transaction scope with disconnect reset."""
         with self._lock:
             conn = self._get_conn()
             is_outer = self._tx_depth == 0
@@ -127,12 +135,16 @@ class PostgresJournalAdapter:
                     try:
                         conn.rollback()
                     except Exception:
-                        pass
+                        self._reset_conn()
                 raise
             else:
                 self._tx_depth -= 1
                 if is_outer:
-                    conn.commit()
+                    try:
+                        conn.commit()
+                    except Exception:
+                        self._reset_conn()
+                        raise
 
     def _init_schema(self):
         p = self.table_prefix
@@ -483,6 +495,8 @@ class PostgresTelemetryAdapter:
         self._lock = threading.Lock()
         self._conn: Optional[Any] = None
         self._closed = False
+        self.failed_batches: int = 0
+        self.dropped_spans: int = 0
         self._init_schema()
 
         self._write_queue: queue.Queue = queue.Queue(maxsize=10000)
@@ -606,7 +620,16 @@ class PostgresTelemetryAdapter:
                     stop_events.append(payload)
 
             if span_dicts:
-                self._commit_batch(span_dicts)
+                try:
+                    self._commit_batch(span_dicts)
+                except Exception:
+                    self.failed_batches += 1
+                    try:
+                        if self._conn is not None:
+                            self._conn.close()
+                    except Exception:
+                        pass
+                    self._conn = None
             for ev in flush_events:
                 ev.set()
 
@@ -628,7 +651,10 @@ class PostgresTelemetryAdapter:
                     if not rem_spans and not rem_flushes:
                         break
                     if rem_spans:
-                        self._commit_batch(rem_spans)
+                        try:
+                            self._commit_batch(rem_spans)
+                        except Exception:
+                            self.failed_batches += 1
                     for ev in rem_flushes:
                         ev.set()
                 for ev in stop_events:
@@ -641,7 +667,19 @@ class PostgresTelemetryAdapter:
         if not self.async_batching:
             self._commit_batch([sd])
             return
-        self._write_queue.put(("SPAN", sd))
+        try:
+            self._write_queue.put_nowait(("SPAN", sd))
+        except queue.Full:
+            # Drop-oldest non-blocking backpressure so foreground threads never deadlock
+            try:
+                self._write_queue.get_nowait()
+            except queue.Empty:
+                pass
+            self.dropped_spans += 1
+            try:
+                self._write_queue.put_nowait(("SPAN", sd))
+            except queue.Full:
+                self.dropped_spans += 1
 
     def flush(self, timeout: float = 5.0) -> bool:
         if not self.async_batching or self._closed:

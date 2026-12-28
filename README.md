@@ -1,6 +1,6 @@
 # ZeroStack: Zero-Dependency Autonomous Agent Runtime, Policy Firewall & Inference Gateway
 
-> **ZeroStack `v2.0.0` GA (Gates `G0`–`G5` + Sprints A & B Complete):** Production enterprise control plane with **0 third-party Python runtime dependencies in core** (Rust crates use explicitly declared, locked dependencies; offline CycloneDX 1.5 & SPDX 2.3 SBOMs generated via `scripts/generate_sbom.py --version 2.0.0`). Ships unified CLI (`zerostack doctor --json`, `version --json`, `init --level <0|1|2|3>`, `arb-report`, `gateway serve`, `migrate inspect|upgrade|rollback`, `eval capture|run`, `guard setup|lint|try|approve|check`), `AuthoritativeEnforcer`, `ToolRegistry`, `ThreeRepMasker` (Python 3.10–3.13 Unicode matrix w/ `exact_rust_unicode_parity` opt-in), private dual-protocol gateway with pinned SSE streaming (`parse_sse_byte_stream`, `make_pinned_sse_stream_transport`), `deploy/` stack (Dockerfile, Compose, Helm + `NetworkPolicy`, Windows setup), `BudgetLedgerV2` (SQLite WAL + PG), `Killswitch`, `HITLApprovalStore`, multi-dialect read-only `EnterpriseSQLConnector` (`93/93` SQLi blocked), `AuditOutboxV2`, `OTLPHTTPExporterV2`, experimental `ASTCodeGraph`, and `zeroguard-rs`/`zeromcp-rs`/`zeroleak-rs` parity (incl. `--harness hermes`). Verified locally (`135/135` tests, `11/11` doctor, composite `p50=0.826 ms | p95=1.419 ms`, Tier 1 SLA `p50=0.585 ms | p95=1.118 ms`, Tier 3 local 32w `60,141.4 ops/s` & SQLite coord 8w `81.3 ops/s` w/ `0` errors) and on **live Google Colab T4 + real PostgreSQL** (`7/7` axes, `10/10` Axis 7 batteries incl. `v10_sprint_b_gateway_sse_setup_chaos`, `6/6` standalone Linux x86_64 suites `0` fails, `30/30` ZeroGuard Hermes Rust parity on Linux x86_64).
+> **ZeroStack `v2.1.0` GA (Gates `G0`–`G5` + Sprints A, B & C Complete):** Production enterprise control plane packaged as a **single self-contained `creativeuncommons-zerostack` wheel** with **0 third-party Python runtime dependencies in core** (optional `[enterprise]` extra for `cryptography>=42.0` + `psycopg[binary,pool]>=3.2`; Rust crates use locked dependencies; offline CycloneDX 1.5 & SPDX 2.3 SBOMs in `sbom/zerostack-v2.1.0.{cdx,spdx}.json`). Ships **native AWS Bedrock SigV4 + binary event-stream**, **Azure OpenAI**, **Google Vertex AI OAuth2**, **Okta/Entra JWKS** (`scp` string or JSON array), **pooled PostgreSQL `BudgetLedgerV2`**, **true incremental chunked SSE streaming**, **Claude Code `/v1/messages?beta=true` & Codex `/v1/responses`**, **multi-stage GHCR images** (`ghcr.io/creativeuncommons/zerostack:v2.1.0` & `-enterprise`), **PyPI OIDC publishing workflow**, **5-target prebuilt Rust binaries** (`zeroguard` & `zeromcp`, incl. Rust `setup` parity), fail-closed `ZeroGuard` hardening (`ZEROGUARD=0` bypass disabled unless `ZEROGUARD_ALLOW_ENV_BYPASS=1`), and context-aware read-only `EnterpriseSQLConnector` (`93/93` SQLi blocked + Snowflake HTTP `202` polling). Verified locally (`143/143` tests, `11/11` doctor, composite `p50=0.811 ms | p95=1.234 ms | p99=2.929 ms`, clean-venv single-wheel `--no-deps` install) and on **live Google Colab T4 + real PostgreSQL (`git_sha=d22564c`)** (`7/7` axes, **`11/11`** Axis 7 batteries incl. `v11_sprint_c_live_gateway_cloud_sdk_chaos`, `6/6` standalone Linux x86_64 suites `0` fails, `30/30` ZeroGuard Hermes Rust parity, pooled PG `1/8/32/64w` `0` errors & `100%` conserved).
 
 [![ZeroStack CI](https://github.com/creativeuncommons/ZeroStack/actions/workflows/ci.yml/badge.svg)](https://github.com/creativeuncommons/ZeroStack/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-APACHE)
@@ -23,7 +23,7 @@
 
 ## 🚀 Turnkey Quickstarts (Full Suite or Pick 1–2 Packages)
 
-### 3-Command `v2.0.0` Initiation
+### 3-Command `v2.1.0` Initiation
 
 ```bash
 # 1. Verify host readiness, AST-checked zero 3rd-party Python deps & SQLite WAL-reset status
@@ -41,7 +41,10 @@ Use `zerostack gateway serve --config-dir ./zerostack-config` for the turnkey lo
 ### Path A: Enterprise Python SDK (`0` External Dependencies)
 
 ```bash
+# Core pure-stdlib wheel (0 third-party dependencies) — or pull ghcr.io/creativeuncommons/zerostack:v2.1.0
 pip install git+https://github.com/creativeuncommons/ZeroStack.git
+# Optional enterprise extras (JWKS RS256/ES256, AES-GCM BYOK, pooled psycopg3):
+# pip install "creativeuncommons-zerostack[enterprise]"  # once PyPI OIDC publisher is active
 python3 -m zerostack.cli doctor   # 11/11 pre-flight audit (< 100 ms)
 ```
 
@@ -147,17 +150,40 @@ ZeroStack/
 
 ---
 
-## 📊 Measured Performance Benchmark (1,000 Iterations, `darwin arm64`, Python 3.12)
+## 📊 Measured `v2.1.0` Performance Benchmarks (`p50 / p90 / p95 / p99`)
 
-| Component | Metric | Target SLA | Measured p50 | Measured p95 | Status |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| **AgentTrace** | Span lifecycle & commit | < 500 μs | **19.9 μs** | **33.0 μs** | 🟢 **PASS** |
-| **ZeroLeak (Built-in)** | Small payload mask + vault | < 250 μs | **64.8 μs** | **83.6 μs** | 🟢 **PASS** |
-| **ZeroLeak (Custom Rules)** | Custom entity rule resolution | < 250 μs | **54.9 μs** | **73.4 μs** | 🟢 **PASS** |
-| **HyperGate (100 tools)** | BM25 Inverted Index Prune | < 0.200 ms | **0.033 ms** | **0.040 ms** | 🟢 **PASS** |
-| **HyperGate (500 tools)** | BM25 Inverted Index Prune | < 1.000 ms | **0.137 ms** | **0.160 ms** | 🟢 **PASS** |
-| **HyperGate (1,000 tools)** | BM25 Inverted Index Prune | < 2.000 ms | **0.270 ms** | **0.407 ms** | 🟢 **PASS** |
-| **ZeroMCP** | Fast-path JSON-RPC 2.0 | < 100 μs | **7.6 μs** | **7.8 μs** | 🟢 **PASS** |
+### 1. Local `darwin arm64` (Python `3.12.2`, 12 CPUs) — 4-Tier SLA Suite ([`V2_SLA_BENCHMARK_REPORT.md`](benchmarks/V2_SLA_BENCHMARK_REPORT.md))
+
+| Tier / Operation | Category | N | p50 | p90 | p95 | p99 | Throughput / Status |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :---: |
+| **Tier 1: Composite 6-Engine Turn (500 tools)** | In-process + WAL | 400 | **0.528 ms** | **0.673 ms** | **0.765 ms** | **1.638 ms** | **PASS** (`< 5.0 ms` SLA) |
+| **Full `zerostack-check` Composite (1,000 iters)** | 6-Engine Suite | 1000 | **0.811 ms** | — | **1.234 ms** | **2.929 ms** | **PASS** (`< 5.0 ms` SLA) |
+| `validate_readonly_sql` | Local (RAM) | 1000 | **0.0149 ms** | **0.0155 ms** | **0.0187 ms** | **0.0246 ms** | **PASS** |
+| `KillswitchClient.check` | Local (RAM) | 1000 | **0.0015 ms** | **0.0016 ms** | **0.0016 ms** | **0.0017 ms** | **PASS** |
+| `verify_webhook_signature` | Local (RAM) | 1000 | **0.0028 ms** | **0.0030 ms** | **0.0032 ms** | **0.0077 ms** | **PASS** |
+| `ThreeRepMasker.mask` | Local (RAM) | 1000 | **0.0712 ms** | **0.0815 ms** | **0.0866 ms** | **0.1239 ms** | **PASS** |
+| `BudgetLedgerV2` (3 `FULL` fsync TX) | Disk (SQLite) | 100 | **12.011 ms** | **13.941 ms** | **13.973 ms** | **14.965 ms** | **PASS** |
+| `AuditOutboxV2.append_in_tx` (1 `FULL` fsync TX) | Disk (SQLite) | 100 | **4.134 ms** | **5.089 ms** | **5.143 ms** | **5.189 ms** | **PASS** |
+| Tier 3: Local Enforcement (`32w`) | Saturated RAM | 3200 | **0.0160 ms** | **0.0183 ms** | **0.0192 ms** | **0.0271 ms** | **53,202.5 ops/s** (`0` err) |
+| Tier 3: SQLite WAL Budget (`8w`, coord) | Disk (`FULL`) | 200 | **13.002 ms** | **246.743 ms** | **506.126 ms** | **816.023 ms** | **78.2 ops/s** (`0` err) |
+| Tier 4: Live HTTP `POST /v1/chat/completions` | Loopback Auth+Mask+Budget | 120 | **18.712 ms** | **20.992 ms** | **21.964 ms** | **22.210 ms** | **PASS** (`0` err) |
+| Tier 4: Chunked SSE TTFT (1st chunk) | Loopback Streaming | 60 | **17.114 ms** | **18.073 ms** | **18.206 ms** | **24.883 ms** | **PASS** (`0` err) |
+
+### 2. Linux `x86_64` NVIDIA T4 + Real PostgreSQL (`Python 3.13.18`, 2 vCPUs, `git_sha=d22564c`) — ([`V2_SLA_POSTGRES_REPORT.md`](benchmarks/V2_SLA_POSTGRES_REPORT.md))
+
+| Workload | Workers | N | p50 | p90 | p95 | p99 | Throughput (ops/s) | Errors / Conserved |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| Tier 1: Composite 6-Engine Turn | 1 | 400 | **1.706 ms** | **1.996 ms** | **2.114 ms** | **12.527 ms** | — | **PASS** |
+| Local Enforcement (SQL+KS) | 32 | 3200 | **0.0370 ms** | **0.0555 ms** | **0.0669 ms** | **0.0854 ms** | **23,018.3** | `0` / YES |
+| SQLite WAL Budget (3 TX/op, coord) | 1 / 8 / 32 | 25–800 | **8.29 / 63.96 / 142.52 ms** | — | **8.83 / 69.78 / 269.07 ms** | — | **120.0 / 154.1 / 200.8** | `0` / YES |
+| Pooled PostgreSQL Budget (`pool=32`, 3 TX/op) | 1 | 25 | **7.304 ms** | **10.138 ms** | **12.225 ms** | **14.244 ms** | **122.7** | `0` / YES |
+| Pooled PostgreSQL Budget (`pool=32`, 3 TX/op) | 8 | 200 | **30.688 ms** | **96.815 ms** | **118.196 ms** | **219.404 ms** | **159.1** | `0` / YES |
+| Pooled PostgreSQL Budget (`pool=32`, 3 TX/op) | 32 | 800 | **149.782 ms** | **393.495 ms** | **506.488 ms** | **704.149 ms** | **153.9** | `0` / YES |
+| Pooled PostgreSQL Budget (`pool=32`, 3 TX/op) | 64 | 1600 | **368.535 ms** | **1003.838 ms** | **1239.873 ms** | **1878.861 ms** | **125.8** | `0` / YES |
+| Tier 4: Live HTTP `POST /v1/chat/completions` | 1 | 120 | **13.823 ms** | **14.789 ms** | **15.090 ms** | **16.705 ms** | — | `0` / PASS |
+| Tier 4: Chunked SSE TTFT (1st chunk) | 1 | 60 | **7.573 ms** | **8.703 ms** | **9.120 ms** | **9.809 ms** | — | `0` / PASS |
+
+*(All 64-worker PostgreSQL contention tests hit a single shared `org` scope row with `SELECT ... FOR UPDATE` on 2 vCPUs — verifying zero errors, zero deadlocks, zero connection leaks, and 100% micro-dollar balance conservation.)*
 | **ZeroGuard (Shell Lexer)** | Shell unwrapping + policy eval | < 250 μs | **21.5 μs** | **25.0 μs** | 🟢 **PASS** |
 | **ZeroGuard (Tool Policy)** | Tool + surrogate egress scan | < 250 μs | **4.5 μs** | **5.2 μs** | 🟢 **PASS** |
 | **ZeroLoop** | WAL Step + Tool + Commit | < 1.000 ms | **0.407 ms** | **0.637 ms** | 🟢 **PASS** |

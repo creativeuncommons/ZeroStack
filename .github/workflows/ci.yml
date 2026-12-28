@@ -6,27 +6,148 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   conformance-audit:
-    runs-on: ubuntu-latest
+    name: Conformance & Unit Tests (${{ matrix.os }} / py${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        include:
+          - os: ubuntu-latest
+            python-version: "3.10"
+          - os: ubuntu-latest
+            python-version: "3.11"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: ubuntu-latest
+            python-version: "3.13"
+          - os: macos-latest
+            python-version: "3.12"
+          - os: windows-latest
+            python-version: "3.12"
 
     steps:
       - name: Checkout ZeroStack with Submodules
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           submodules: recursive
           fetch-depth: 0
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
 
       - name: Run ZeroStack Release Gatekeeper Audit
+        shell: bash
         run: |
           chmod +x scripts/zerostack-check
-          python3 scripts/zerostack-check --audit
+          python scripts/zerostack-check --audit || python3 scripts/zerostack-check --audit
+
+      - name: Run ZeroGuard & Sprint B/C Unit Suites
+        shell: bash
+        run: |
+          PY=$(command -v python3 || command -v python)
+          $PY -m unittest discover -s packages/ZeroGuard/tests -p 'test_zeroguard.py'
+          $PY -m unittest discover -s tests -p 'test_sprint_b_gateway_sse_and_setup.py'
+          $PY -m unittest discover -s tests -p 'test_sprint_c_release_ready.py'
+
+  rust-crates:
+    name: Rust Parity Tests (locked)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Test zeroguard-rs, zeromcp-rs, zeroleak-rs
+        run: |
+          cargo test --locked --manifest-path packages/ZeroGuard/zeroguard-rs/Cargo.toml
+          cargo test --locked --manifest-path packages/ZeroMCP/zeromcp-rs/Cargo.toml
+          cargo test --locked --manifest-path packages/ZeroLeak/zeroleak-rs/Cargo.toml
+
+  wheel-smoke:
+    name: Single-Wheel Clean Venv Smoke Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build single zero-dep wheel
+        run: |
+          python3 -m pip install --upgrade build twine
+          python3 -m build --outdir dist
+          python3 -m twine check dist/*
+      - name: Install wheel --no-deps into clean venv & verify CLIs
+        run: |
+          python3 -m venv /tmp/zs_clean
+          /tmp/zs_clean/bin/pip install --no-deps dist/creativeuncommons_zerostack-*.whl
+          cd /tmp
+          /tmp/zs_clean/bin/python -c "import zerostack; print(zerostack.__version__)"
+          /tmp/zs_clean/bin/zerostack version --json
+          /tmp/zs_clean/bin/zerostack doctor --json
+          /tmp/zs_clean/bin/zeroguard version
+          /tmp/zs_clean/bin/zerostack check
+
+  docker-and-helm:
+    name: Docker Compose Live Smoke, Helm Lint & Doc CLI Flags
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Helm lint & template check
+        run: |
+          helm lint deploy/helm/zerostack
+          helm template zs-ci deploy/helm/zerostack --set env.openaiAccountId=acct-ci --set env.zdrAttestationRef=zdr-ci --set env.approvedProviderCidr=10.0.0.0/8 --set env.tenantId=tenant-ci >/dev/null
+      - name: Doc CLI-flag smoke check
+        run: |
+          python3 -m zerostack.cli --help >/dev/null
+          python3 -m zerostack.cli gateway serve --help | grep -q -- '--bind-container'
+          python3 -m zerostack.cli guard setup --help | grep -q -- '--dir'
+          python3 packages/ZeroGuard/zeroguard-py/zeroguard.py setup --help | grep -q -- '--dir'
+          python3 packages/ZeroMCP/zeromcp-py/zeromcp.py --help | grep -q -- '--registry-lock'
+      - name: Build base container & run live docker compose health/401 smoke test
+        run: |
+          docker build --target base -f deploy/Dockerfile -t zerostack:ci-base .
+          mkdir -p /tmp/zs_cfg
+          python3 -m zerostack.cli init --level 1 --dir /tmp/zs_cfg
+          cat <<'EOF' > /tmp/zs.env
+          OPENAI_API_KEY=sk-ci-placeholder
+          ANTHROPIC_API_KEY=sk-ant-ci-placeholder
+          OPENAI_ACCOUNT_ID=acct-ci
+          ANTHROPIC_ACCOUNT_ID=acct-anth-ci
+          ZDR_ATTESTATION_REF=zdr-ci
+          APPROVED_PROVIDER_CIDR=10.0.0.0/8
+          TENANT_ID=tenant-ci
+          ZEROMCP_AUTH_SECRET=ci-internal-hs256-secret-0123456789abcdef
+          POSTGRES_USER=zerostack
+          POSTGRES_PASSWORD=ci-pg-password-012345
+          POSTGRES_DB=zerostack
+          ZEROSTACK_CONFIG_DIR=/tmp/zs_cfg
+          EOF
+          docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml up -d --build
+          trap 'docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml down -v; rm -rf /tmp/zs_cfg /tmp/zs.env' EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8787/health >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -sf http://127.0.0.1:8787/health | grep -q 'ok'
+          STATUS=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8787/v1/chat/completions -H 'Content-Type: application/json' -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hi"}]}')
+          echo "Unauth POST status: $STATUS"
+          test "$STATUS" = "401"

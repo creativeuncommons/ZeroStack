@@ -9,10 +9,11 @@ on:
 permissions:
   contents: write
   id-token: write
+  packages: write
 
 jobs:
   build-python:
-    name: Build Python Wheel & Sdist
+    name: Build & Smoke-Test Python Wheel & Sdist
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,6 +28,14 @@ jobs:
         run: python3 -m build --outdir dist
       - name: Validate distributions
         run: python3 -m twine check dist/*
+      - name: Clean venv --no-deps smoke test
+        run: |
+          python3 -m venv /tmp/zs_rel
+          /tmp/zs_rel/bin/pip install --no-deps dist/creativeuncommons_zerostack-*.whl
+          cd /tmp
+          /tmp/zs_rel/bin/python -c "import zerostack; print(zerostack.__version__)"
+          /tmp/zs_rel/bin/zerostack version --json
+          /tmp/zs_rel/bin/zeroguard version
       - name: Upload Python artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -34,7 +43,7 @@ jobs:
           path: dist/*
 
   build-rust:
-    name: Build ZeroGuard Binary (${{ matrix.target }})
+    name: Build ZeroGuard & ZeroMCP Binaries (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -42,32 +51,100 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            bin: zeroguard
+            cross: ""
+            ext: ""
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            cross: ""
             ext: ""
           - os: macos-latest
             target: aarch64-apple-darwin
-            bin: zeroguard
+            cross: ""
+            ext: ""
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            cross: "x86_64-apple-darwin"
             ext: ""
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            bin: zeroguard.exe
+            cross: ""
             ext: ".exe"
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: Build release binary
-        working-directory: packages/ZeroGuard/zeroguard-rs
-        run: cargo build --release --locked
-      - name: Package binary
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.cross }}
+      - name: Build ZeroGuard & ZeroMCP release binaries
         shell: bash
         run: |
           mkdir -p release-bin
-          cp "packages/ZeroGuard/zeroguard-rs/target/release/${{ matrix.bin }}" "release-bin/zeroguard-${{ matrix.target }}${{ matrix.ext }}"
+          TARGET_ARGS=""
+          OUT_SUB="target/release"
+          if [ -n "${{ matrix.cross }}" ]; then
+            TARGET_ARGS="--target ${{ matrix.cross }}"
+            OUT_SUB="target/${{ matrix.cross }}/release"
+          fi
+          cargo build --release --locked $TARGET_ARGS --manifest-path packages/ZeroGuard/zeroguard-rs/Cargo.toml
+          cargo build --release --locked $TARGET_ARGS --manifest-path packages/ZeroMCP/zeromcp-rs/Cargo.toml
+          cp "packages/ZeroGuard/zeroguard-rs/${OUT_SUB}/zeroguard${{ matrix.ext }}" "release-bin/zeroguard-${{ matrix.target }}${{ matrix.ext }}"
+          cp "packages/ZeroMCP/zeromcp-rs/${OUT_SUB}/zeromcp${{ matrix.ext }}" "release-bin/zeromcp-${{ matrix.target }}${{ matrix.ext }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: zeroguard-${{ matrix.target }}
+          name: rust-bins-${{ matrix.target }}
           path: release-bin/*
+
+  publish-ghcr:
+    name: Publish Container Images to GHCR
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract tag
+        id: meta
+        run: echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+      - name: Build & push base (0-dep stdlib) image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: base
+          push: true
+          tags: |
+            ghcr.io/creativeuncommons/zerostack:${{ steps.meta.outputs.tag }}
+            ghcr.io/creativeuncommons/zerostack:latest
+      - name: Build & push enterprise (cryptography + psycopg) image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: enterprise
+          push: true
+          tags: |
+            ghcr.io/creativeuncommons/zerostack:${{ steps.meta.outputs.tag }}-enterprise
+
+  publish-pypi:
+    name: Publish to PyPI (OIDC Trusted Publishing)
+    needs: [build-python]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    environment: pypi
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:
     name: Publish GitHub Release

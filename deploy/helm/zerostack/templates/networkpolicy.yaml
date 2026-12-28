@@ -3,13 +3,33 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: {{ .Release.Name }}-zerostack-egress
+  labels:
+    app.kubernetes.io/name: zerostack
+    app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: zerostack
+      app.kubernetes.io/instance: {{ .Release.Name }}
   policyTypes:
     - Egress
   egress:
+    {{- if .Values.networkPolicy.allowDns }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- end }}
+    {{- if .Values.networkPolicy.allowPostgresPort }}
+    - ports:
+        - protocol: TCP
+          port: {{ .Values.networkPolicy.allowPostgresPort }}
+    {{- end }}
     {{- range .Values.networkPolicy.allowedEgressCidrs }}
     - to:
         - ipBlock:

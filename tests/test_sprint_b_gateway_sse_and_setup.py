@@ -175,9 +175,13 @@ class TestSprintBGatewaySSEAndSetup(unittest.TestCase):
         # Resolved env vars succeed
         env_ok = {
             "OPENAI_ACCOUNT_ID": "acct-test",
+            "ANTHROPIC_ACCOUNT_ID": "acct-anth-test",
             "ZDR_ATTESTATION_REF": "zdr-test-ref",
             "APPROVED_PROVIDER_CIDR": "10.0.0.0/8",
             "OPENAI_API_KEY": "test-placeholder",
+            "ANTHROPIC_API_KEY": "test-placeholder",
+            "TENANT_ID": "tenant-test",
+            "ZEROMCP_AUTH_SECRET": "test-secret-at-least-32-bytes-long-0001",
         }
         disp_ok, val_ok = build_gateway_from_config_dir(cfg_dir, env=env_ok, allow_unbudgeted=True, allow_unauth_loopback=True)
         self.assertIsNotNone(disp_ok)
@@ -230,6 +234,7 @@ class TestSprintBGatewaySSEAndSetup(unittest.TestCase):
         allowed_local = {
             "ecosystem_loader", "retention_policy", "egress_policy", "gateway_v2",
             "budget_v2", "zeroleak_v2", "zeromcp", "zeroleak", "hypergate", "zerostack",
+            "cloud_auth", "zeromcp_identity",
         }
         stdlib = set(sys.stdlib_module_names) | {"__future__"}
         tree = ast.parse(target.read_text(encoding="utf-8"), filename=str(target))
@@ -249,7 +254,8 @@ class TestSprintBGatewaySSEAndSetup(unittest.TestCase):
         values = (deploy_dir / "helm" / "zerostack" / "values.yaml").read_text(encoding="utf-8")
         netpol = (deploy_dir / "helm" / "zerostack" / "templates" / "networkpolicy.yaml").read_text(encoding="utf-8")
         self.assertIn("USER 10001:10001", dockerfile)
-        self.assertNotIn("pip install", dockerfile)
+        base_stage = dockerfile.split("FROM base AS enterprise")[0]
+        self.assertNotIn("pip install", base_stage)
         self.assertIn("read_only: true", compose)
         self.assertIn("no-new-privileges:true", compose)
         self.assertIn("readOnlyRootFilesystem: true", values)
@@ -283,9 +289,13 @@ class TestSprintBGatewaySSEAndSetup(unittest.TestCase):
         scaffold_level(cfg_dir, 1)
         env_ok = {
             "OPENAI_ACCOUNT_ID": "acct-test",
+            "ANTHROPIC_ACCOUNT_ID": "acct-anth-test",
             "ZDR_ATTESTATION_REF": "zdr-test-ref",
             "APPROVED_PROVIDER_CIDR": "10.0.0.0/8",
             "OPENAI_API_KEY": "test-placeholder",
+            "ANTHROPIC_API_KEY": "test-placeholder",
+            "TENANT_ID": "tenant-test",
+            "ZEROMCP_AUTH_SECRET": "test-secret-at-least-32-bytes-long-0001",
         }
 
         # Python 3.13 (Unicode 15.1.0) works out of the box with a Rust-parity warning

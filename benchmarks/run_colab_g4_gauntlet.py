@@ -78,6 +78,16 @@ def _load_session_name(default: str = "maya-g4") -> str:
     return default
 
 
+def _local_git_sha() -> str:
+    try:
+        r = subprocess.run(["git", "-C", str(SUITE_ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
+    except Exception:
+        pass
+    return "unknown"
+
+
 def _default_model_for_gpu(gpu: str) -> str:
     return "glm-5.3-flash" if gpu == "G4" else "qwen2.5:7b"
 
@@ -333,6 +343,7 @@ if ! command -v psql >/dev/null 2>&1; then
   DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql >/dev/null
 fi
 python3 -c 'import psycopg2' 2>/dev/null || pip3 install -q --break-system-packages psycopg2-binary >/dev/null 2>&1 || pip3 install -q psycopg2-binary >/dev/null
+python3 -c 'import cryptography' 2>/dev/null || pip3 install -q --break-system-packages cryptography >/dev/null 2>&1 || pip3 install -q cryptography >/dev/null
 service postgresql start || /etc/init.d/postgresql start
 su - postgres -c "psql -tc \\"SELECT 1 FROM pg_roles WHERE rolname='zerostack'\\" | grep -q 1 || psql -c \\"CREATE USER zerostack WITH PASSWORD 'zerostack' SUPERUSER;\\""
 su - postgres -c "psql -tc \\"SELECT 1 FROM pg_database WHERE datname='zerostack_test'\\" | grep -q 1 || createdb -O zerostack zerostack_test"
@@ -342,6 +353,7 @@ PGPASSWORD=zerostack psql -h 127.0.0.1 -U zerostack -d zerostack_test -c "SELECT
 
         remote_script = f"""set -u
 export PATH="$HOME/.cargo/bin:$PATH"
+export ZEROSTACK_GIT_SHA={shlex.quote(_local_git_sha())}
 OVERALL_RC=0
 {llm_setup}
 {pg_setup}
@@ -355,11 +367,17 @@ if command -v cargo >/dev/null 2>&1; then
 fi
 python3 -m unittest discover -s /tmp/zs_gauntlet/ZeroGuard/tests -p 'test_zeroguard.py' || OVERALL_RC=1
 python3 -m unittest discover -s /tmp/zs_gauntlet/EcosystemConvergenceSuite/tests -p 'test_sprint_b_gateway_sse_and_setup.py' || OVERALL_RC=1
+python3 -m unittest discover -s /tmp/zs_gauntlet/EcosystemConvergenceSuite/tests -p 'test_sprint_c_release_ready.py' || OVERALL_RC=1
 for r in ZeroMCP HyperGate ZeroLeak ZeroLoop AgentTrace ZeroGuard; do
   python3 "/tmp/zs_gauntlet/$r/benchmarks/stress_and_security.py" \\
     --json-out "/tmp/zs_gauntlet/$r/benchmarks/linux_x86_64_receipt.json" \\
     --report-out "/tmp/zs_gauntlet/$r/benchmarks/LINUX_X86_64_STRESS_REPORT.md" || OVERALL_RC=1
 done
+python3 /tmp/zs_gauntlet/EcosystemConvergenceSuite/benchmarks/v2_sla_benchmarks.py \\
+  --tier1-iters 400 --local-iters 1000 --tx-iters 100 --ops-per-worker 25 \\
+  {pg_flag} \\
+  --out-json /tmp/zs_gauntlet/EcosystemConvergenceSuite/benchmarks/v2_sla_postgres_receipt.json \\
+  --out-md /tmp/zs_gauntlet/EcosystemConvergenceSuite/benchmarks/V2_SLA_POSTGRES_REPORT.md || OVERALL_RC=1
 python3 /tmp/zs_gauntlet/EcosystemConvergenceSuite/benchmarks/colab_gauntlet.py \\
   --base-url http://127.0.0.1:18100/v1 \\
   --model {shlex.quote(model_id)} \\
@@ -379,6 +397,8 @@ exit $OVERALL_RC
             "EcosystemConvergenceSuite/benchmarks/gauntlet_receipt.json",
             "EcosystemConvergenceSuite/benchmarks/GAUNTLET_REPORT.md",
             "EcosystemConvergenceSuite/benchmarks/live_llm_transcript_hashes.jsonl",
+            "EcosystemConvergenceSuite/benchmarks/v2_sla_postgres_receipt.json",
+            "EcosystemConvergenceSuite/benchmarks/V2_SLA_POSTGRES_REPORT.md",
         ]
 
         if transport == "kernel":

@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
 """
-ZeroStack v2.0 — Turnkey Loopback/UDS Gateway Runner (`zerostack gateway serve`)
-================================================================================
+ZeroStack v2.1 — Turnkey Gateway Runner (`zerostack gateway serve`)
+===================================================================
 Pure Python standard-library loader that validates a `zerostack init` config dir,
-enforces loopback-only / UDS binding fail-closed, rejects unresolved `${ENV_VAR}`
-placeholders in active routes/CIDRs, wires `RetentionPolicy`, `EgressPolicy`,
-`PinnedEgressHTTPAdapter`, `ThreeRepMasker`, optional `BudgetLedgerV2`, and
-pinned SSE streaming (`make_pinned_sse_stream_transport`), and serves
-`PrivateGatewayV2Server`.
+enforces loopback/UDS defaults (or authenticated `--bind-container`), rejects
+unresolved `${ENV_VAR}` placeholders, and wires ALL production controls end-to-end:
+- `TokenValidator` loaded from `identity_profile.json` + `ZEROMCP_AUTH_SECRET` (HS256)
+  and/or optional `[enterprise]` `JWKSExternalVerifier` (Okta/Entra RS256/ES256)
+- `route_account_resolver` & `identity_disclosure_authorizer` (authenticated unmasking)
+- Model-aware `_route_selector` honoring `models.json` logical aliases
+- BOTH non-streaming `upstream_transport` AND incremental `stream_transport`
+  (`PinnedEgressHTTPAdapter.request_stream`, native OpenAI/Anthropic/Azure/Bedrock SigV4/Vertex OAuth2)
+- Fail-closed `BudgetLedgerV2` (SQLite WAL **or** pooled `PostgresBudgetBackend` via
+  `ZEROSTACK_POSTGRES_DSN`) with real token-cost reserve/settle (never `len(events)`)
+- Explicit retention attestation timestamps (no self-renewing `now_ms` on restart)
+- Optional `ZeroGuardEngine` (`policy.json`), `KillswitchClient`, and `OutboxOTLPRelay`
 """
 
 from __future__ import annotations
@@ -18,33 +25,41 @@ import os
 import re
 import signal
 import sys
+import threading
 import time
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 REPO_ROOT = PACKAGE_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from ecosystem_loader import zeroleak, hypergate  # noqa: E402
+from ecosystem_loader import zeroleak, hypergate, zeroguard  # noqa: E402
 from retention_policy import RetentionAttestation, RetentionPolicy  # noqa: E402
 from egress_policy import EgressPolicy, EgressRule, PinnedEgressHTTPAdapter  # noqa: E402
 from gateway_v2 import (  # noqa: E402
     GatewayV2Dispatcher,
     PrivateGatewayV2Server,
+    UpstreamAttemptResult,
     make_pinned_sse_stream_transport,
 )
-from budget_v2 import BudgetLedgerV2  # noqa: E402
+from cloud_auth import VertexOAuthTokenProvider, build_provider_auth_headers  # noqa: E402
+from budget_v2 import BudgetLedgerV2, PostgresBudgetBackend  # noqa: E402
 from zeroleak_v2 import ThreeRepMasker, UNICODE_VERSION_EXPECTED  # noqa: E402
 
 _ENV_PLACEHOLDER_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 _DEFAULT_PROVIDER_URLS = {
     "openai": "https://api.openai.com/v1/chat/completions",
+    "openai_responses": "https://api.openai.com/v1/responses",
     "anthropic": "https://api.anthropic.com/v1/messages",
+}
+_DEFAULT_PRICING = {
+    "input": 1000,   # micro-USD per 1k input tokens
+    "output": 3000,  # micro-USD per 1k output tokens
 }
 
 
@@ -59,9 +74,12 @@ class GatewayServeValidationResult:
     egress_rules_loaded: int
     sse_enabled: bool
     budget_enabled: bool
-    unresolved_env_vars: Tuple[str, ...] = ()
-    errors: Tuple[str, ...] = ()
-    warnings: Tuple[str, ...] = ()
+    unresolved_env_vars: Tuple[str, ...]
+    errors: Tuple[str, ...]
+    warnings: Tuple[str, ...]
+    auth_enabled: bool = False
+    postgres_enabled: bool = False
+    otlp_relay_enabled: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -74,6 +92,9 @@ class GatewayServeValidationResult:
             "egress_rules_loaded": self.egress_rules_loaded,
             "sse_enabled": self.sse_enabled,
             "budget_enabled": self.budget_enabled,
+            "auth_enabled": self.auth_enabled,
+            "postgres_enabled": self.postgres_enabled,
+            "otlp_relay_enabled": self.otlp_relay_enabled,
             "unresolved_env_vars": list(self.unresolved_env_vars),
             "errors": list(self.errors),
             "warnings": list(self.warnings),
@@ -81,7 +102,8 @@ class GatewayServeValidationResult:
 
 
 def is_loopback_host(host: str) -> bool:
-    """Return True iff `host` is a strict loopback literal (`127.0.0.1`, `::1`, `localhost`)."""
+    if type(host) is not str or not host.strip():
+        return False
     h = host.strip().lower()
     if h == "localhost":
         return True
@@ -91,8 +113,12 @@ def is_loopback_host(host: str) -> bool:
         return False
 
 
+def normalize_bind_host(host: str) -> str:
+    h = (host or "").strip()
+    return "127.0.0.1" if h.lower() == "localhost" else h
+
+
 def resolve_env_placeholders(obj: Any, env: Mapping[str, str]) -> Tuple[Any, List[str]]:
-    """Recursively substitute `${ENV_VAR}` placeholders; collect any missing var names."""
     missing: List[str] = []
 
     def _walk(val: Any) -> Any:
@@ -114,11 +140,203 @@ def resolve_env_placeholders(obj: Any, env: Mapping[str, str]) -> Tuple[Any, Lis
     return _walk(obj), missing
 
 
+def estimate_request_micro_usd(body: Mapping[str, Any], pricing: Mapping[str, int]) -> int:
+    """Estimate a conservative micro-USD reservation ceiling from request text + max_tokens."""
+    raw_len = len(json.dumps(body, separators=(",", ":"), ensure_ascii=False))
+    est_in_tokens = max(1, (raw_len + 3) // 4)
+    max_out = body.get("max_tokens") or body.get("max_completion_tokens") or 512
+    try:
+        est_out_tokens = max(1, min(int(max_out), 16384))
+    except (TypeError, ValueError):
+        est_out_tokens = 512
+    in_rate = max(1, int(pricing.get("input", _DEFAULT_PRICING["input"])))
+    out_rate = max(1, int(pricing.get("output", _DEFAULT_PRICING["output"])))
+    cost = ((est_in_tokens * in_rate) + (est_out_tokens * out_rate) + 999) // 1000
+    return max(1, cost)
+
+
+def compute_usage_micro_usd(
+    payload_or_events: Any,
+    pricing: Mapping[str, int],
+    *,
+    fallback_micro_usd: int = 1,
+) -> int:
+    """Extract real token usage (OpenAI/Anthropic/Azure/Bedrock/Vertex) into integer micro-USD."""
+    in_tok = 0
+    out_tok = 0
+    if isinstance(payload_or_events, Mapping):
+        usage = payload_or_events.get("usage") or payload_or_events.get("usageMetadata") or {}
+        if isinstance(usage, Mapping):
+            in_tok = int(usage.get("prompt_tokens") or usage.get("input_tokens") or usage.get("inputTokens") or usage.get("promptTokenCount") or 0)
+            out_tok = int(usage.get("completion_tokens") or usage.get("output_tokens") or usage.get("outputTokens") or usage.get("candidatesTokenCount") or 0)
+    elif isinstance(payload_or_events, (list, tuple)):
+        chars = 0
+        for ev in payload_or_events:
+            if not isinstance(ev, Mapping):
+                continue
+            usage = ev.get("usage") or (ev.get("message", {}) or {}).get("usage") or (ev.get("metadata", {}) or {}).get("usage")
+            if isinstance(usage, Mapping):
+                in_tok = max(in_tok, int(usage.get("prompt_tokens") or usage.get("input_tokens") or usage.get("inputTokens") or 0))
+                out_tok = max(out_tok, int(usage.get("completion_tokens") or usage.get("output_tokens") or usage.get("outputTokens") or 0))
+            chars += len(json.dumps(ev, separators=(",", ":")))
+        if in_tok == 0 and out_tok == 0 and chars > 0:
+            out_tok = max(1, chars // 16)
+
+    if in_tok == 0 and out_tok == 0:
+        return max(1, int(fallback_micro_usd))
+    in_rate = max(1, int(pricing.get("input", _DEFAULT_PRICING["input"])))
+    out_rate = max(1, int(pricing.get("output", _DEFAULT_PRICING["output"])))
+    return max(1, ((in_tok * in_rate) + (out_tok * out_rate) + 999) // 1000)
+
+
+class OutboxOTLPRelay:
+    """Background daemon shipping `AuditOutboxV2` PENDING events to `OTLPHTTPExporterV2`."""
+
+    def __init__(self, outbox: Any, exporter: Any, *, poll_interval_s: float = 2.0, batch_size: int = 50):
+        self._outbox = outbox
+        self._exporter = exporter
+        self._poll_interval_s = float(poll_interval_s)
+        self._batch_size = int(batch_size)
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self.shipped_count = 0
+        self.failed_count = 0
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name="zerostack-otlp-relay", daemon=True)
+        self._thread.start()
+
+    def stop(self, timeout_s: float = 2.0) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=timeout_s)
+            self._thread = None
+
+    def flush_once(self) -> int:
+        claimed = self._outbox.claim_pending_batch(limit=self._batch_size) if hasattr(self._outbox, "claim_pending_batch") else []
+        if not claimed:
+            return 0
+        ok = self._exporter.export_logs(claimed) if hasattr(self._exporter, "export_logs") else False
+        if ok:
+            self.shipped_count += len(claimed)
+            if hasattr(self._outbox, "mark_delivered"):
+                self._outbox.mark_delivered([r["event_id"] for r in claimed if isinstance(r, Mapping) and "event_id" in r])
+            return len(claimed)
+        self.failed_count += len(claimed)
+        return 0
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self.flush_once()
+            except Exception:
+                self.failed_count += 1
+            self._stop.wait(self._poll_interval_s)
+
+
 def _load_json(path: Path) -> Dict[str, Any]:
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError(f"Expected JSON object in {path.name}")
     return data
+
+
+def _build_token_validator(
+    cfg_path: Path,
+    env_map: Mapping[str, str],
+    egress_adapter: Optional[PinnedEgressHTTPAdapter],
+) -> Tuple[Optional[Any], List[str], List[str]]:
+    """Load `identity_profile.json` and build a real `TokenValidator` (HS256 or JWKS)."""
+    errors: List[str] = []
+    warnings: List[str] = []
+    id_file = cfg_path / "identity_profile.json"
+    if not id_file.exists():
+        # Fall back to env-only internal HS256 secret when explicitly provided
+        secret = env_map.get("ZEROMCP_AUTH_SECRET", "")
+        if len(secret.encode("utf-8")) >= 32:
+            from zeromcp_identity import IssuerProfile, TokenValidator, TrustDomain
+            prof = IssuerProfile(
+                issuer="https://zeromcp.local",
+                audience="zeromcp-runtime",
+                tenant_id=env_map.get("TENANT_ID", "local"),
+                trust_domain=TrustDomain.INTERNAL_ZEROMCP,
+                pinned_algs=frozenset({"HS256"}),
+                required_token_purpose="gateway_call",
+                hs256_secret=secret.encode("utf-8"),
+            )
+            return TokenValidator(prof), errors, warnings
+        return None, errors, warnings
+
+    id_raw = _load_json(id_file)
+    domains = id_raw.get("trust_domains") or {}
+    from zeromcp_identity import IssuerProfile, TokenValidator, TrustDomain
+
+    # Resolve external_idp and internal_zeromcp independently so unused template placeholders don't block HS256
+    ext = domains.get("external_idp")
+    if isinstance(ext, dict) and ext.get("jwks_url"):
+        ext_res, ext_missing = resolve_env_placeholders(ext, env_map)
+        if not ext_missing:
+            try:
+                from zerostack.extras.enterprise_auth import JWKSExternalVerifier
+                verifier = JWKSExternalVerifier(
+                    jwks_url=str(ext_res["jwks_url"]),
+                    egress_adapter=egress_adapter,
+                )
+                prof = IssuerProfile(
+                    issuer=str(ext_res["iss"]),
+                    audience=str(ext_res["aud"]),
+                    tenant_id=str(ext_res.get("tenant_id") or "default"),
+                    trust_domain=TrustDomain.EXTERNAL_IDP,
+                    pinned_algs=frozenset(ext_res.get("allowed_algs") or ("RS256", "ES256")),
+                    require_oid=bool(ext_res.get("require_oid", "login.microsoftonline.com" in str(ext_res["iss"]))),
+                    tenant_claim=str(ext_res.get("tenant_claim", "tid")),
+                    jwks_url=str(ext_res["jwks_url"]),
+                )
+                return TokenValidator(prof, external_verifier=verifier), errors, warnings
+            except ImportError:
+                warnings.append("external_idp JWKS configured, but `[enterprise]` extra (`cryptography`) not installed; trying internal_zeromcp.")
+        else:
+            warnings.append(f"Skipping unconfigured external_idp template (missing {', '.join(ext_missing)}); checking internal_zeromcp.")
+
+    internal = domains.get("internal_zeromcp")
+    if isinstance(internal, dict):
+        int_res, int_missing = resolve_env_placeholders(internal, env_map)
+        if int_missing:
+            errors.append(f"Unresolved internal_zeromcp identity env var(s): {', '.join(int_missing)}")
+            return None, errors, warnings
+        sec_env = str(int_res.get("secret_env") or "ZEROMCP_AUTH_SECRET")
+        secret = env_map.get(sec_env, "")
+        if len(secret.encode("utf-8")) < 32:
+            errors.append(f"Identity secret env var {sec_env!r} missing or shorter than 32 bytes")
+            return None, errors, warnings
+        prof = IssuerProfile(
+            issuer=str(int_res.get("iss") or "https://zeromcp.local"),
+            audience=str(int_res.get("aud") or "zeromcp-runtime"),
+            tenant_id=str(int_res.get("tenant_id") or "default"),
+            trust_domain=TrustDomain.INTERNAL_ZEROMCP,
+            pinned_algs=frozenset({"HS256"}),
+            required_token_purpose=str(int_res.get("required_token_purpose") or "gateway_call"),
+            hs256_secret=secret.encode("utf-8"),
+        )
+        return TokenValidator(prof), errors, warnings
+
+    return None, errors, warnings
+
+
+def _make_postgres_conn_factory(dsn: str) -> Callable[[], Any]:
+    import importlib
+
+    def _connect() -> Any:
+        try:
+            pg = importlib.import_module("psycopg")
+            return pg.connect(dsn)
+        except ImportError:
+            pg2 = importlib.import_module("psycopg2")
+            return pg2.connect(dsn)
+    return _connect
 
 
 def build_gateway_from_config_dir(
@@ -131,12 +349,18 @@ def build_gateway_from_config_dir(
     budget_db: Optional[str] = None,
     allow_unbudgeted: bool = False,
     allow_unauth_loopback: bool = False,
+    bind_container: bool = False,
+    ca_bundle: Optional[str] = None,
     enable_sse: bool = True,
+    token_validator: Optional[Any] = None,
+    killswitch_client: Optional[Any] = None,
+    otlp_exporter: Optional[Any] = None,
 ) -> Tuple[Optional[GatewayV2Dispatcher], GatewayServeValidationResult]:
     """
-    Validate a ZeroStack config directory and build a `GatewayV2Dispatcher`.
-    Returns `(dispatcher_or_None, validation_result)` — fails closed on non-loopback
-    binds or unresolved `${ENV_VAR}` placeholders.
+    Validate a ZeroStack config directory and build a production-wired `GatewayV2Dispatcher`.
+    Fails closed on non-loopback binds without `--bind-container` + auth, unresolved
+    `${ENV_VAR}` placeholders, missing auth validators, missing budgets (unless
+    `--allow-unbudgeted`), expired retention attestations, or empty route/egress configs.
     """
     cfg_path = Path(config_dir).resolve()
     env_map: Mapping[str, str] = os.environ if env is None else env
@@ -144,13 +368,20 @@ def build_gateway_from_config_dir(
     warnings: List[str] = []
     unresolved: List[str] = []
 
-    if not unix_socket and not is_loopback_host(host):
-        raise ValueError(f"Non-loopback gateway bind refused: {host!r} (use 127.0.0.1, ::1, localhost, or --unix-socket)")
+    norm_host = normalize_bind_host(host)
+    if not unix_socket and not is_loopback_host(norm_host):
+        if not bind_container:
+            raise ValueError(
+                f"Non-loopback gateway bind refused: {host!r} (use 127.0.0.1, ::1, localhost, --unix-socket, "
+                "or --bind-container with authentication enabled)"
+            )
+        if allow_unauth_loopback:
+            raise ValueError("Cannot combine --bind-container (non-loopback) with --allow-unauth-loopback")
 
     if not cfg_path.is_dir():
         errors.append(f"Config directory does not exist: {cfg_path}")
         return None, GatewayServeValidationResult(
-            ready=False, config_dir=str(cfg_path), host=host, port=port, unix_socket=unix_socket,
+            ready=False, config_dir=str(cfg_path), host=norm_host, port=port, unix_socket=unix_socket,
             routes_loaded=0, egress_rules_loaded=0, sse_enabled=enable_sse, budget_enabled=False,
             unresolved_env_vars=(), errors=tuple(errors), warnings=tuple(warnings),
         )
@@ -159,7 +390,7 @@ def build_gateway_from_config_dir(
     if not ret_file.exists():
         errors.append("Missing required retention_policy.json (run `zerostack init --level 0+`)")
         return None, GatewayServeValidationResult(
-            ready=False, config_dir=str(cfg_path), host=host, port=port, unix_socket=unix_socket,
+            ready=False, config_dir=str(cfg_path), host=norm_host, port=port, unix_socket=unix_socket,
             routes_loaded=0, egress_rules_loaded=0, sse_enabled=enable_sse, budget_enabled=False,
             unresolved_env_vars=(), errors=tuple(errors), warnings=tuple(warnings),
         )
@@ -169,10 +400,33 @@ def build_gateway_from_config_dir(
         if m not in unresolved:
             unresolved.append(m)
 
+    # Load optional models.json aliases & per-model micro-USD pricing
+    model_aliases: Dict[str, str] = {}
+    model_pricing: Dict[str, Dict[str, int]] = {}
+    models_file = cfg_path / "models.json"
+    if models_file.exists():
+        m_raw, _ = resolve_env_placeholders(_load_json(models_file), env_map)
+        if isinstance(m_raw.get("aliases"), dict):
+            model_aliases = {str(k): str(v) for k, v in m_raw["aliases"].items() if not str(v).startswith("${")}
+        if isinstance(m_raw.get("pricing_micro_usd_per_1k"), dict):
+            for mk, mv in m_raw["pricing_micro_usd_per_1k"].items():
+                if isinstance(mv, dict):
+                    model_pricing[str(mk)] = {
+                        "input": int(mv.get("input", _DEFAULT_PRICING["input"])),
+                        "output": int(mv.get("output", _DEFAULT_PRICING["output"])),
+                    }
+
     attestations: List[RetentionAttestation] = []
     route_urls: Dict[str, str] = {}
+    route_accounts: Dict[str, str] = {}
+    route_providers: Dict[str, str] = {}
+    route_regions: Dict[str, str] = {}
     route_provider_env: Dict[str, str] = {}
+    route_models: Dict[str, str] = {}
+    route_protocols: Dict[str, str] = {}
     now_ms = int(time.time() * 1000)
+    seven_days_ms = 7 * 24 * 60 * 60 * 1000
+
     for r in ret_raw.get("routes", []):
         if not isinstance(r, dict):
             continue
@@ -182,18 +436,57 @@ def build_gateway_from_config_dir(
         model = str(r.get("model") or "")
         acct = str(r.get("account_or_project") or "")
         att_ref = str(r.get("zdr_contractual_attestation_ref") or "")
+        region = str(r.get("region") or "us")
         endpoint = str(r.get("endpoint") or _DEFAULT_PROVIDER_URLS.get(proto, "/v1/chat/completions"))
-        url = str(r.get("upstream_url") or _DEFAULT_PROVIDER_URLS.get(proto, ""))
+        if endpoint.startswith("http"):
+            # Legacy configs sometimes put full URL in endpoint; normalize safely
+            from urllib.parse import urlsplit as _us
+            url = endpoint
+            endpoint = _us(endpoint).path or "/v1/chat/completions"
+        else:
+            url = str(r.get("upstream_url") or _DEFAULT_PROVIDER_URLS.get(proto, ""))
         if not rid or not model:
             errors.append(f"Route entry missing route_id or model: {r!r}")
             continue
         if not url:
             errors.append(f"Route {rid!r} missing upstream_url")
             continue
+        key_env = str(
+            r.get("api_key_env")
+            or (
+                "ANTHROPIC_API_KEY"
+                if provider.lower() in ("anthropic", "claude")
+                else "AZURE_OPENAI_API_KEY"
+                if provider.lower().startswith("azure")
+                else "AWS_ACCESS_KEY_ID"
+                if "bedrock" in provider.lower()
+                else "GOOGLE_OAUTH_ACCESS_TOKEN"
+                if "vertex" in provider.lower()
+                else "OPENAI_API_KEY"
+            )
+        )
         route_urls[rid] = url
-        route_provider_env[rid] = str(r.get("api_key_env") or ("OPENAI_API_KEY" if proto == "openai" else "ANTHROPIC_API_KEY"))
-        # Only build RetentionAttestation once placeholders are resolved
+        route_accounts[rid] = acct
+        route_providers[rid] = provider
+        route_regions[rid] = region
+        route_provider_env[rid] = key_env
+        route_models[rid] = model
+        route_protocols[rid] = proto
+
         if not ret_missing:
+            # NEVER self-renew attestation timestamps on restart!
+            v_ms = r.get("verified_at_ms")
+            e_ms = r.get("expires_at_ms")
+            if type(v_ms) is not int or type(e_ms) is not int:
+                errors.append(
+                    f"Route {rid!r} missing explicit integer verified_at_ms / expires_at_ms in retention_policy.json"
+                )
+                continue
+            if e_ms <= now_ms:
+                errors.append(f"Route {rid!r} retention attestation has expired (expires_at_ms={e_ms})")
+                continue
+            if (e_ms - now_ms) < seven_days_ms:
+                warnings.append(f"Route {rid!r} retention attestation expires in < 7 days")
             attestations.append(
                 RetentionAttestation(
                     route_id=rid,
@@ -201,23 +494,28 @@ def build_gateway_from_config_dir(
                     protocol=proto,
                     model=model,
                     account_or_project=acct,
-                    region=str(r.get("region") or "us"),
+                    region=region,
                     endpoint=endpoint,
                     zdr_contractual_attestation_ref=att_ref or None,
-                    verified_at_ms=now_ms,
-                    expires_at_ms=now_ms + 30 * 24 * 60 * 60 * 1000,
+                    verified_at_ms=v_ms,
+                    expires_at_ms=e_ms,
                     owner=str(r.get("owner") or "platform-security"),
                     feature_eligibility=frozenset(r.get("feature_eligibility") or ("chat_completions", "streaming")),
                 )
             )
 
+    if not route_urls:
+        errors.append("retention_policy.json defines 0 routes")
+
     egress_rules: List[EgressRule] = []
+    egress_ip_family = "any"
     egress_file = cfg_path / "egress_policy.json"
     if egress_file.exists():
         eg_raw, eg_missing = resolve_env_placeholders(_load_json(egress_file), env_map)
         for m in eg_missing:
             if m not in unresolved:
                 unresolved.append(m)
+        egress_ip_family = str(eg_raw.get("ip_family") or "any")
         if not eg_missing:
             for er in eg_raw.get("rules", []):
                 if not isinstance(er, dict):
@@ -230,15 +528,40 @@ def build_gateway_from_config_dir(
                         allow_http_plaintext=bool(er.get("allow_http_plaintext", False)),
                     )
                 )
+        if not egress_missing_check(eg_missing) and not egress_rules:
+            errors.append("egress_policy.json contains 0 egress rules")
     else:
         warnings.append("No egress_policy.json found; outbound egress adapter will fail closed on empty rules unless added.")
 
     if unresolved:
         errors.append(f"Unresolved environment variable placeholder(s): {', '.join(unresolved)}")
 
-    budget_enabled = bool(budget_db)
+    # Build egress policy + adapter early so JWKS verifier can pin egress too
+    egress_policy = EgressPolicy(rules=tuple(egress_rules), ip_family=egress_ip_family) if egress_rules else EgressPolicy(rules=())
+    egress_adapter = PinnedEgressHTTPAdapter(egress_policy, ca_bundle=ca_bundle)
+
+    # Wire real authentication when required
+    require_auth = not allow_unauth_loopback
+    validator = token_validator
+    if require_auth and validator is None:
+        validator, id_errs, id_warns = _build_token_validator(cfg_path, env_map, egress_adapter)
+        errors.extend(id_errs)
+        warnings.extend(id_warns)
+        if validator is None and not id_errs:
+            errors.append(
+                "Authentication required (default) but no identity_profile.json / ZEROMCP_AUTH_SECRET validator configured "
+                "(pass --allow-unauth-loopback for unauthenticated local dev only)"
+            )
+
+    # Wire budget backend (fail closed unless --allow-unbudgeted explicitly passed)
+    pg_dsn = env_map.get("ZEROSTACK_POSTGRES_DSN", "").strip()
+    postgres_enabled = bool(pg_dsn)
+    budget_enabled = bool(budget_db or pg_dsn)
     if not budget_enabled and not allow_unbudgeted:
-        warnings.append("No --budget-db provided; pass --budget-db <path> or --allow-unbudgeted when starting live server.")
+        errors.append(
+            "Budget enforcement required (provide --budget-db <sqlite_path>, set ZEROSTACK_POSTGRES_DSN, "
+            "or explicitly pass --allow-unbudgeted)"
+        )
 
     if unicodedata.unidata_version != UNICODE_VERSION_EXPECTED:
         warnings.append(
@@ -250,7 +573,7 @@ def build_gateway_from_config_dir(
         return None, GatewayServeValidationResult(
             ready=False,
             config_dir=str(cfg_path),
-            host=host,
+            host=norm_host,
             port=port,
             unix_socket=unix_socket,
             routes_loaded=len(route_urls),
@@ -260,14 +583,26 @@ def build_gateway_from_config_dir(
             unresolved_env_vars=tuple(unresolved),
             errors=tuple(errors),
             warnings=tuple(warnings),
+            auth_enabled=validator is not None,
+            postgres_enabled=postgres_enabled,
+            otlp_relay_enabled=otlp_exporter is not None,
         )
 
     retention_policy = RetentionPolicy(tuple(attestations))
-    egress_policy = EgressPolicy(rules=tuple(egress_rules))
-    egress_adapter = PinnedEgressHTTPAdapter(egress_policy)
     masker = ThreeRepMasker(zeroleak.ZeroLeak())
 
-    def _route_selector(protocol: str, _body: Dict[str, Any]) -> str:
+    def _pricing_for(route_id: str) -> Dict[str, int]:
+        m = route_models.get(route_id, "")
+        return model_pricing.get(m, _DEFAULT_PRICING)
+
+    def _route_selector(protocol: str, body: Dict[str, Any]) -> str:
+        req_model = str(body.get("model") or "")
+        resolved_model = model_aliases.get(req_model, req_model)
+        # 1. Exact protocol + model match
+        for att in attestations:
+            if att.protocol == protocol and att.model == resolved_model:
+                return att.route_id
+        # 2. Protocol-only fallback when single route matches
         for att in attestations:
             if att.protocol == protocol:
                 return att.route_id
@@ -276,14 +611,53 @@ def build_gateway_from_config_dir(
     def _route_url_resolver(route_id: str) -> str:
         return route_urls[route_id]
 
-    def _route_auth_headers(route_id: str) -> Dict[str, str]:
+    def _route_account_resolver(route_id: str) -> Optional[str]:
+        return route_accounts.get(route_id) or None
+
+    vertex_provider = VertexOAuthTokenProvider() if any(
+        "vertex" in p.lower() for p in route_providers.values()
+    ) else None
+
+    def _route_auth_headers(
+        route_id: str,
+        method: str = "POST",
+        url: str = "",
+        body_bytes: bytes = b"",
+        extra_headers: Optional[Mapping[str, str]] = None,
+    ) -> Dict[str, str]:
+        provider = route_providers.get(route_id, "openai")
         key_env = route_provider_env.get(route_id, "OPENAI_API_KEY")
-        val = env_map.get(key_env, "")
-        if not val:
-            return {}
-        if key_env == "ANTHROPIC_API_KEY":
-            return {"x-api-key": val, "anthropic-version": "2023-06-01"}
-        return {"Authorization": f"Bearer {val}"}
+        api_key = env_map.get(key_env, "") or None
+        return build_provider_auth_headers(
+            provider=provider,
+            method=method,
+            url=url or route_urls.get(route_id, ""),
+            body=body_bytes,
+            api_key=api_key,
+            region=route_regions.get(route_id, "us-east-1"),
+            aws_secret_key=env_map.get("AWS_SECRET_ACCESS_KEY") or None,
+            aws_session_token=env_map.get("AWS_SESSION_TOKEN") or None,
+            vertex_token_provider=vertex_provider,
+            extra_headers=extra_headers,
+        )
+
+    def _upstream_transport(
+        route_id: str,
+        protocol: str,
+        masked_body: Dict[str, Any],
+        safe_headers: Dict[str, str],
+    ) -> UpstreamAttemptResult:
+        url = _route_url_resolver(route_id)
+        body_bytes = json.dumps(masked_body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        hdrs = dict(safe_headers)
+        hdrs["Content-Type"] = "application/json"
+        hdrs.update(_route_auth_headers(route_id, "POST", url, body_bytes, hdrs))
+        resp = egress_adapter.request("POST", url, headers=hdrs, body=body_bytes)
+        try:
+            parsed = json.loads(resp.body.decode("utf-8")) if resp.body else {}
+        except Exception:
+            parsed = {"raw": resp.body.decode("utf-8", errors="replace")}
+        return UpstreamAttemptResult(status=resp.status, body=parsed, headers=dict(resp.headers))
 
     stream_transport = (
         make_pinned_sse_stream_transport(egress_adapter, _route_url_resolver, _route_auth_headers)
@@ -291,42 +665,108 @@ def build_gateway_from_config_dir(
         else None
     )
 
+    # Wire real BudgetLedgerV2 (SQLite WAL or pooled PostgresBudgetBackend)
+    ledger: Optional[BudgetLedgerV2] = None
     stream_hooks = None
     reserve_fn = None
-    if budget_db:
-        ledger = BudgetLedgerV2(budget_db, single_coordinator=True)
+    if budget_enabled:
+        if pg_dsn:
+            pg_backend = PostgresBudgetBackend(_make_postgres_conn_factory(pg_dsn))
+            ledger = BudgetLedgerV2(pg_backend=pg_backend)
+        else:
+            ledger = BudgetLedgerV2(str(budget_db), single_coordinator=True)
+        # Load budget_policy.json scopes cleanly
+        bp_file = cfg_path / "budget_policy.json"
+        bp_scopes = {}
+        if bp_file.exists():
+            bp_raw = _load_json(bp_file)
+            bp_scopes = bp_raw.get("scopes") or {}
+        org_limit = int(bp_scopes.get("org_limit_micro_usd", 500_000_000))
+        ledger.configure_scope("org", "default", org_limit)
+
+        def _scope_for(identity: Any) -> Dict[str, str]:
+            tenant = getattr(identity, "tenant_id", None) if identity is not None else None
+            if tenant and tenant != "default":
+                try:
+                    ledger.configure_scope("org", tenant, org_limit)
+                except Exception:
+                    pass
+                return {"org": tenant}
+            return {"org": "default"}
+
+        reserved_estimates: Dict[str, int] = {}
+
+        def _reserve_stream(payload_or_est: Any, rid: str, identity: Any) -> Optional[str]:
+            est = (
+                estimate_request_micro_usd(payload_or_est, _pricing_for(rid))
+                if isinstance(payload_or_est, Mapping)
+                else max(1, int(payload_or_est) if payload_or_est else 1000)
+            )
+            res = ledger.reserve(_scope_for(identity), est)
+            if not getattr(res, "reservation_id", None):
+                return None
+            reserved_estimates[res.reservation_id] = est
+            return res.reservation_id
+
+        def _settle_stream(tok: str, events: Any, rid: str = "") -> None:
+            est = reserved_estimates.pop(tok, 1)
+            actual = compute_usage_micro_usd(events, _pricing_for(rid), fallback_micro_usd=min(est, max(1, est // 2)))
+            ledger.settle(tok, min(est, actual) if actual <= est else actual)
+
         stream_hooks = {
-            "reserve": lambda est, rid, _id: ledger.reserve({"org": "default"}, max(1, int(est))).reservation_id,
+            "reserve": _reserve_stream,
             "dispatch": lambda tok, rid, _id: ledger.mark_dispatched(tok, audit_intent={"route": rid}),
-            "release": lambda tok: ledger.release(tok),
-            "settle": lambda tok, events: ledger.settle(
-                tok, max(1, len(events) if isinstance(events, (list, tuple)) else 1)
-            ),
-            "mark_unknown_outcome": lambda tok, reason: ledger.mark_unknown_outcome(tok, str(reason)),
+            "release": lambda tok: (reserved_estimates.pop(tok, None), ledger.release(tok))[1],
+            "settle": _settle_stream,
+            "mark_unknown_outcome": lambda tok, reason: (reserved_estimates.pop(tok, None), ledger.mark_unknown_outcome(tok, str(reason)))[1],
         }
-        reserve_fn = lambda est, rid, _id: bool(ledger.reserve({"org": "default"}, max(1, int(est))))
+
+        def _reserve_attempt(attempts: int, rid: str, identity: Any) -> bool:
+            est = estimate_request_micro_usd({"max_tokens": 512}, _pricing_for(rid))
+            res = ledger.reserve(_scope_for(identity), est)
+            if not getattr(res, "reservation_id", None):
+                return False
+            ledger.mark_dispatched(res.reservation_id, audit_intent={"route": rid, "attempt": attempts})
+            ledger.settle(res.reservation_id, est)
+            return True
+
+        reserve_fn = _reserve_attempt
+
+    # Optional identity-bound disclosure authorizer (fail-closed by default!)
+    def _disclosure_authorizer(identity: Any, _tid: str, _tok: str, _fkind: str) -> bool:
+        if allow_unauth_loopback:
+            return True
+        return identity is not None
 
     dispatcher = GatewayV2Dispatcher(
         retention_policy=retention_policy,
         egress_policy=egress_policy,
         egress_adapter=egress_adapter,
         route_selector=_route_selector,
+        route_account_resolver=_route_account_resolver,
         route_url_resolver=_route_url_resolver,
         route_auth_headers_resolver=_route_auth_headers,
+        upstream_transport=_upstream_transport,
         stream_transport=stream_transport,
         stream_accounting_hooks=stream_hooks,
         reserve_attempt_fn=reserve_fn,
+        token_validator=validator,
         masker=masker,
-        require_auth=not allow_unauth_loopback,
-        allow_unbudgeted=allow_unbudgeted or not budget_enabled,
+        identity_disclosure_authorizer=_disclosure_authorizer,
+        require_auth=require_auth,
+        allow_unbudgeted=allow_unbudgeted,
         transport_enforces_egress=True,
         clock_ms=lambda: int(time.time() * 1000),
     )
+    # Attach runtime handles for clean inspection/shutdown
+    dispatcher._ledger = ledger  # type: ignore[attr-defined]
+    dispatcher._killswitch = killswitch_client  # type: ignore[attr-defined]
+    dispatcher._otlp_exporter = otlp_exporter  # type: ignore[attr-defined]
 
     return dispatcher, GatewayServeValidationResult(
         ready=True,
         config_dir=str(cfg_path),
-        host=host,
+        host=norm_host,
         port=port,
         unix_socket=unix_socket,
         routes_loaded=len(attestations),
@@ -336,7 +776,14 @@ def build_gateway_from_config_dir(
         unresolved_env_vars=(),
         errors=(),
         warnings=tuple(warnings),
+        auth_enabled=validator is not None,
+        postgres_enabled=postgres_enabled,
+        otlp_relay_enabled=otlp_exporter is not None,
     )
+
+
+def egress_missing_check(eg_missing: List[str]) -> bool:
+    return bool(eg_missing)
 
 
 def serve_gateway(
@@ -348,9 +795,10 @@ def serve_gateway(
     budget_db: Optional[str] = None,
     allow_unbudgeted: bool = False,
     allow_unauth_loopback: bool = False,
+    bind_container: bool = False,
+    ca_bundle: Optional[str] = None,
     enable_sse: bool = True,
 ) -> None:
-    """Start `PrivateGatewayV2Server` on loopback/UDS until SIGINT/SIGTERM."""
     dispatcher, val = build_gateway_from_config_dir(
         config_dir,
         host=host,
@@ -359,30 +807,50 @@ def serve_gateway(
         budget_db=budget_db,
         allow_unbudgeted=allow_unbudgeted,
         allow_unauth_loopback=allow_unauth_loopback,
+        bind_container=bind_container,
+        ca_bundle=ca_bundle,
         enable_sse=enable_sse,
     )
     if not val.ready or dispatcher is None:
-        raise RuntimeError(f"Gateway config not ready: {list(val.errors)}")
-    server = PrivateGatewayV2Server(dispatcher, host=host, port=port, uds_path=unix_socket)
+        raise RuntimeError(f"Gateway config validation failed: {'; '.join(val.errors)}")
+    server = PrivateGatewayV2Server(
+        dispatcher,
+        host=None if unix_socket else val.host,
+        port=0 if unix_socket else val.port,
+        uds_path=unix_socket,
+        allow_non_loopback=bind_container,
+    )
     server.start()
-    stop_flag = {"stop": False}
+    stop_evt = threading.Event()
 
-    def _on_sig(_signum: int, _frame: Any) -> None:
-        stop_flag["stop"] = True
+    def _on_signal(_signum: int, _frame: Any) -> None:
+        stop_evt.set()
 
-    signal.signal(signal.SIGINT, _on_sig)
-    signal.signal(signal.SIGTERM, _on_sig)
+    signal.signal(signal.SIGTERM, _on_signal)
+    signal.signal(signal.SIGINT, _on_signal)
+    target = unix_socket if unix_socket else f"http://{server.host}:{server.port}"
+    print(f"ZeroStack gateway v2.1.0 listening on {target} (routes={val.routes_loaded}, auth={val.auth_enabled}, sse={val.sse_enabled}, postgres={val.postgres_enabled})", flush=True)
     try:
-        while not stop_flag["stop"]:
-            time.sleep(0.25)
+        while not stop_evt.is_set():
+            stop_evt.wait(0.5)
     finally:
         server.stop()
+        ledger = getattr(dispatcher, "_ledger", None)
+        if ledger is not None:
+            try:
+                ledger.close()
+            except Exception:
+                pass
 
 
 __all__ = [
     "GatewayServeValidationResult",
     "is_loopback_host",
+    "normalize_bind_host",
     "resolve_env_placeholders",
+    "estimate_request_micro_usd",
+    "compute_usage_micro_usd",
+    "OutboxOTLPRelay",
     "build_gateway_from_config_dir",
     "serve_gateway",
 ]

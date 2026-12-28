@@ -111,7 +111,7 @@ class TestGateG2ZeroLeakThreeRep(unittest.TestCase):
     def test_strict_json_dependency_wired(self):
         self.assertIsNotNone(zeroleak_v2.parse_json_strict)
         self.assertIsNotNone(gateway_v2.parse_json_strict)
-        self.assertEqual(zerostack.__version__, "2.0.0")
+        self.assertEqual(zerostack.__version__, "2.1.0")
         self.assertIs(zerostack.ThreeRepMasker, zeroleak_v2.ThreeRepMasker)
         self.assertIs(zerostack.RetentionPolicy, retention_policy.RetentionPolicy)
         self.assertIs(zerostack.EgressPolicy, egress_policy.EgressPolicy)
@@ -734,7 +734,7 @@ class TestGateG2PrivateGatewayAndFailover(unittest.TestCase):
 
     def test_unsafe_bind_targets_rejected(self):
         disp = gateway_v2.GatewayV2Dispatcher(retention_policy=self._build_retention(), require_auth=False)
-        for bad_host in ("0.0.0.0", "::", "localhost", "192.168.1.1"):
+        for bad_host in ("0.0.0.0", "::", "192.168.1.1"):
             with self.assertRaises(ValueError, msg=bad_host):
                 gateway_v2.PrivateGatewayV2Server(disp, host=bad_host, port=0)
 
@@ -793,8 +793,11 @@ class TestGateG2PrivateGatewayAndFailover(unittest.TestCase):
             self.assertIs(outbound[-1][2]["store"], False)
             self.assertNotIn("bob@example.org", outbound[-1][2]["messages"][0]["content"])
 
-            # Rejected endpoints
-            for bad_ep in ("/v1/responses", "/v1/files", "/v1/batches", "/v1/conversations", "/v1/vector_stores"):
+            # Unattested /v1/responses denied by retention policy; unknown endpoints denied by endpoint allowlist
+            st_r, _h_r, body_r = _send_raw_http_tcp("127.0.0.1", srv.port, _make_json_post("/v1/responses", {"model": "gpt-4o"}))
+            self.assertEqual(st_r, 403, "/v1/responses")
+            self.assertEqual(json.loads(body_r)["error"]["code"], "RETENTION_POLICY_DENIED", "/v1/responses")
+            for bad_ep in ("/v1/files", "/v1/batches", "/v1/conversations", "/v1/vector_stores"):
                 st, _h, body = _send_raw_http_tcp("127.0.0.1", srv.port, _make_json_post(bad_ep, {"model": "gpt-4o"}))
                 self.assertEqual(st, 403, bad_ep)
                 self.assertEqual(json.loads(body)["error"]["code"], "ENDPOINT_DENIED", bad_ep)
@@ -1464,6 +1467,8 @@ class TestGateG2SharedVectorsAndZeroDeps(unittest.TestCase):
             "retention_policy",
             "egress_policy",
             "gateway_v2",
+            "cloud_auth",
+            "hypergate",
             "zeromcp",
             "zeromcp_jcs",
             "zeromcp_identity",

@@ -72,6 +72,7 @@ _PACKAGE_SUBMODULE_ALIASES = {
         "retention_policy",
         "egress_policy",
         "gateway_v2",
+        "cloud_auth",
         "budget_v2",
         "webhook_worker_v2",
         "ast_code_graph",
