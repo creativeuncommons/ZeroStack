@@ -382,67 +382,66 @@ def bench_tier3_postgres_pool(postgres_dsn: str, workers_list: List[int] | None 
     # Multi-instance contention: 2 independent PostgresBudgetBackend pools (pool_max_size=16 each)
     # contending against the exact same org scope row, plus explicit POOL_TIMEOUT saturation & recovery!
     multi_inst_scope = f"sla_pg_multi_{int(time.time()*1000)}"
-    be_a = PostgresBudgetBackend(_make_postgres_conn_factory(postgres_dsn), pool_max_size=16)
-    be_b = PostgresBudgetBackend(_make_postgres_conn_factory(postgres_dsn), pool_max_size=16)
+    be_a = PostgresBudgetBackend(conn_factory, paramstyle=paramstyle, pool_max_size=16)
+    be_b = PostgresBudgetBackend(conn_factory, paramstyle=paramstyle, pool_max_size=16)
     led_a = BudgetLedgerV2(pg_backend=be_a)
     led_b = BudgetLedgerV2(pg_backend=be_b)
     led_a.configure_scope("org", multi_inst_scope, 500_000_000)
     try:
-        def _work_multi(idx: int) -> Tuple[int, int]:
+        def _work_multi(idx: int) -> Tuple[List[float], int]:
             led = led_a if (idx % 2 == 0) else led_b
-            ok_c = 0
+            lits: List[float] = []
             err_c = 0
             for _ in range(12):
+                t0_m = time.perf_counter()
                 try:
                     rr = led.reserve({"org": multi_inst_scope}, 50)
                     if rr.reservation_id:
                         led.mark_dispatched(rr.reservation_id)
                         led.settle(rr.reservation_id, 50)
-                        ok_c += 1
+                        lits.append((time.perf_counter() - t0_m) * 1000.0)
                     else:
                         err_c += 1
                 except Exception:
                     err_c += 1
-            return ok_c, err_c
+            return lits, err_c
 
         tm0 = time.perf_counter()
+        all_multi_lits: List[float] = []
+        total_err = 0
         with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
-            mres = list(ex.map(_work_multi, range(16)))
+            for l_chunk, e_cnt in ex.map(_work_multi, range(16)):
+                all_multi_lits.extend(l_chunk)
+                total_err += e_cnt
         m_el = max(time.perf_counter() - tm0, 1e-6)
-        total_ok = sum(x[0] for x in mres)
-        total_err = sum(x[1] for x in mres)
+        total_ok = len(all_multi_lits)
         mbal = led_a.get_scope_balance("org", multi_inst_scope)
         m_conserved = (mbal["committed_micro_usd"] == total_ok * 50 and mbal["reserved_micro_usd"] == 0)
-        pg_sat["multi_instance_2x16"] = {
-            "n": total_ok,
-            "attempted": 16 * 12,
-            "p50_ms": round((m_el * 1000.0) / max(total_ok, 1), 3),
-            "p90_ms": 0.0,
-            "p95_ms": 0.0,
-            "p99_ms": 0.0,
-            "ops_per_sec": round(total_ok / m_el, 1),
-            "errors": total_err,
-            "conserved": m_conserved,
-            "pool_a_stats": be_a.get_pool_stats(),
-            "pool_b_stats": be_b.get_pool_stats(),
-        }
+        mst = _stats_ms(all_multi_lits)
+        mst["attempted"] = 16 * 12
+        mst["ops_per_sec"] = round(total_ok / m_el, 1)
+        mst["errors"] = total_err
+        mst["conserved"] = m_conserved
+        mst["pool_a_stats"] = be_a.get_pool_stats()
+        mst["pool_b_stats"] = be_b.get_pool_stats()
+        pg_sat["multi_instance_2x16"] = mst
     finally:
         led_a.close()
         led_b.close()
 
     # Explicit POOL_TIMEOUT saturation & clean recovery verification (pool_max_size=2, timeout=0.05s)
-    be_sat = PostgresBudgetBackend(_make_postgres_conn_factory(postgres_dsn), pool_max_size=2, acquire_timeout_s=0.05)
-    c1 = be_sat._acquire()
-    c2 = be_sat._acquire()
+    be_sat = PostgresBudgetBackend(conn_factory, paramstyle=paramstyle, pool_max_size=2, acquire_timeout_s=0.05)
+    c1 = be_sat._acquire_conn()
+    c2 = be_sat._acquire_conn()
     timeout_triggered = False
     try:
-        be_sat._acquire()
+        be_sat._acquire_conn()
     except Exception as exc:
         timeout_triggered = "POOL_TIMEOUT" in str(exc)
-    be_sat._release(c1)
-    be_sat._release(c2)
-    c3 = be_sat._acquire()
-    be_sat._release(c3)
+    be_sat._release_conn(c1)
+    be_sat._release_conn(c2)
+    c3 = be_sat._acquire_conn()
+    be_sat._release_conn(c3)
     sat_stats = be_sat.get_pool_stats()
     be_sat.close()
     pg_sat["pool_timeout_recovery"] = {
@@ -507,8 +506,11 @@ def bench_tier4_live_http_and_sse(iters: int = 120) -> Dict[str, Any]:
             self.end_headers()
             self.wfile.write(out)
 
+    class _BurstUpstreamServer(ThreadingHTTPServer):
+        request_queue_size = 128
+
     td = tempfile.mkdtemp(prefix="zs_sla_t4_")
-    up = ThreadingHTTPServer(("127.0.0.1", 0), _FastUpstream)
+    up = _BurstUpstreamServer(("127.0.0.1", 0), _FastUpstream)
     up_port = up.server_address[1]
     threading.Thread(target=up.serve_forever, daemon=True).start()
     try:
@@ -685,6 +687,7 @@ def bench_tier4_live_http_and_sse(iters: int = 120) -> Dict[str, Any]:
                     len(http_lits) == iters
                     and len(ttft_lits) == sse_n
                     and disconnect_cleanup_ok
+                    and all(v["n"] == v["attempted"] for v in conc_results.values())
                     and all(v["errors"] == 0 for v in conc_sse.values())
                 ),
             }
@@ -751,6 +754,12 @@ def render_markdown(receipt: Dict[str, Any]) -> str:
             if k in t3pg:
                 s = t3pg[k]
                 lines.append(f"| Pooled PostgreSQL Budget (3 TX/op) | {w} | {s['n']} | {s['p50_ms']:.3f} | {s['p90_ms']:.3f} | {s['p95_ms']:.3f} | {s['p99_ms']:.3f} | {s['ops_per_sec']:.1f} | {s['errors']} |")
+        if "multi_instance_2x16" in t3pg:
+            m = t3pg["multi_instance_2x16"]
+            lines.append(f"| Pooled PG Multi-Instance (2×16 pools) | 16 | {m['n']} | {m['p50_ms']:.3f} | {m['p90_ms']:.3f} | {m['p95_ms']:.3f} | {m['p99_ms']:.3f} | {m['ops_per_sec']:.1f} | {m['errors']} |")
+        if "pool_timeout_recovery" in t3pg:
+            pt = t3pg["pool_timeout_recovery"]
+            lines.append(f"| PG `POOL_TIMEOUT` Saturation & Recovery | 2 | {pt['n']} | - | - | - | - | - | {pt['errors']} |")
     if t4:
         hp = t4["http_post_roundtrip"]
         ss = t4["chunked_sse_ttft"]
