@@ -1016,7 +1016,7 @@
       "version": "1.0.23"
     },
     {
-      "bom-ref": "pkg:generic/zerostack-agenttrace-py@1.0.0-rc1",
+      "bom-ref": "pkg:generic/zerostack-agenttrace-py@2.1.0",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
@@ -1033,13 +1033,13 @@
           "value": "0"
         }
       ],
-      "purl": "pkg:generic/zerostack-agenttrace-py@1.0.0-rc1",
+      "purl": "pkg:generic/zerostack-agenttrace-py@2.1.0",
       "scope": "required",
       "type": "library",
-      "version": "1.0.0-rc1"
+      "version": "2.1.0"
     },
     {
-      "bom-ref": "pkg:generic/zerostack-hypergate-py@0.1.0",
+      "bom-ref": "pkg:generic/zerostack-hypergate-py@2.1.0",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
@@ -1056,13 +1056,13 @@
           "value": "0"
         }
       ],
-      "purl": "pkg:generic/zerostack-hypergate-py@0.1.0",
+      "purl": "pkg:generic/zerostack-hypergate-py@2.1.0",
       "scope": "required",
       "type": "library",
-      "version": "0.1.0"
+      "version": "2.1.0"
     },
     {
-      "bom-ref": "pkg:generic/zerostack-zeroguard-py@0.1.0",
+      "bom-ref": "pkg:generic/zerostack-zeroguard-py@2.1.0",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
@@ -1079,13 +1079,13 @@
           "value": "0"
         }
       ],
-      "purl": "pkg:generic/zerostack-zeroguard-py@0.1.0",
+      "purl": "pkg:generic/zerostack-zeroguard-py@2.1.0",
       "scope": "required",
       "type": "library",
-      "version": "0.1.0"
+      "version": "2.1.0"
     },
     {
-      "bom-ref": "pkg:generic/zerostack-zeroleak-py@1.0.0-rc1",
+      "bom-ref": "pkg:generic/zerostack-zeroleak-py@2.1.0",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
@@ -1102,13 +1102,13 @@
           "value": "0"
         }
       ],
-      "purl": "pkg:generic/zerostack-zeroleak-py@1.0.0-rc1",
+      "purl": "pkg:generic/zerostack-zeroleak-py@2.1.0",
       "scope": "required",
       "type": "library",
-      "version": "1.0.0-rc1"
+      "version": "2.1.0"
     },
     {
-      "bom-ref": "pkg:generic/zerostack-zeroloop-py@1.0.0-rc1",
+      "bom-ref": "pkg:generic/zerostack-zeroloop-py@2.1.0",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
@@ -1125,13 +1125,13 @@
           "value": "0"
         }
       ],
-      "purl": "pkg:generic/zerostack-zeroloop-py@1.0.0-rc1",
+      "purl": "pkg:generic/zerostack-zeroloop-py@2.1.0",
       "scope": "required",
       "type": "library",
-      "version": "1.0.0-rc1"
+      "version": "2.1.0"
     },
     {
-      "bom-ref": "pkg:generic/zerostack-zeromcp-py@1.0.0-rc1",
+      "bom-ref": "pkg:generic/zerostack-zeromcp-py@2.1.0",
       "licenses": [
         {
           "expression": "MIT OR Apache-2.0"
@@ -1148,10 +1148,10 @@
           "value": "0"
         }
       ],
-      "purl": "pkg:generic/zerostack-zeromcp-py@1.0.0-rc1",
+      "purl": "pkg:generic/zerostack-zeromcp-py@2.1.0",
       "scope": "required",
       "type": "library",
-      "version": "1.0.0-rc1"
+      "version": "2.1.0"
     }
   ],
   "dependencies": [
@@ -1184,27 +1184,27 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:generic/zerostack-agenttrace-py@1.0.0-rc1"
+      "ref": "pkg:generic/zerostack-agenttrace-py@2.1.0"
     },
     {
       "dependsOn": [],
-      "ref": "pkg:generic/zerostack-hypergate-py@0.1.0"
+      "ref": "pkg:generic/zerostack-hypergate-py@2.1.0"
     },
     {
       "dependsOn": [],
-      "ref": "pkg:generic/zerostack-zeroguard-py@0.1.0"
+      "ref": "pkg:generic/zerostack-zeroguard-py@2.1.0"
     },
     {
       "dependsOn": [],
-      "ref": "pkg:generic/zerostack-zeroleak-py@1.0.0-rc1"
+      "ref": "pkg:generic/zerostack-zeroleak-py@2.1.0"
     },
     {
       "dependsOn": [],
-      "ref": "pkg:generic/zerostack-zeroloop-py@1.0.0-rc1"
+      "ref": "pkg:generic/zerostack-zeroloop-py@2.1.0"
     },
     {
       "dependsOn": [],
-      "ref": "pkg:generic/zerostack-zeromcp-py@1.0.0-rc1"
+      "ref": "pkg:generic/zerostack-zeromcp-py@2.1.0"
     }
   ],
   "metadata": {
@@ -1233,7 +1233,7 @@
         "value": "0"
       }
     ],
-    "timestamp": "2026-12-28T20:36:41Z",
+    "timestamp": "2026-12-28T22:08:09Z",
     "tools": [
       {
         "name": "zerostack-generate-sbom",
@@ -1242,7 +1242,7 @@
       }
     ]
   },
-  "serialNumber": "urn:uuid:c2bf76ca-4f25-43bd-84e9-34ab766e5dc9",
+  "serialNumber": "urn:uuid:5c8ecb96-dc29-4bd4-91c1-ff0be71cd9c2",
   "specVersion": "1.5",
   "version": 1
 }

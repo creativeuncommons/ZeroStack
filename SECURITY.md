@@ -4,8 +4,9 @@
 
 | Version | Supported |
 | :--- | :---: |
-| `2.0.x` | Yes |
-| `< 2.0.0` | No (upgrade to `2.0.x`) |
+| `2.1.x` | Yes |
+| `2.0.x` | Security fixes only (upgrade to `2.1.x`) |
+| `< 2.0.0` | No (upgrade to `2.1.x`) |
 
 ## Reporting a Vulnerability
 
@@ -29,7 +30,7 @@ These are best-effort open-source maintainer targets (not a commercial SLA contr
 
 - Core Python runtime packages use **zero third-party runtime dependencies** (Python standard library only, AST-verified via `zerostack doctor`).
 - Rust parity crates (`*-rs`) declare explicit locked dependencies in `Cargo.lock`.
-- Offline **CycloneDX 1.5** and **SPDX 2.3** SBOMs for `ZeroStack v2.0.0` are published under `sbom/` and attached to GitHub Releases.
+- Offline **CycloneDX 1.5** and **SPDX 2.3** SBOMs for `ZeroStack v2.1.0` are published under `sbom/` and attached to GitHub Releases.
 
 ## Honest Scope & Boundary Statement
 

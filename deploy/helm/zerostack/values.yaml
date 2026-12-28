@@ -9,6 +9,9 @@ service:
   type: ClusterIP
   port: 8787
 
+serviceAccountName: ""
+automountServiceAccountToken: false
+
 podSecurityContext:
   runAsNonRoot: true
   runAsUser: 10001
@@ -39,11 +42,18 @@ existingConfigMapName: ""
 postgres:
   enabled: false
 
-# Optional PersistentVolumeClaim for /var/lib/zerostack (recommended when postgres.enabled=false).
+# PersistentVolumeClaim for /var/lib/zerostack (recommended when postgres.enabled=false).
+# Helm FAILS unless postgres.enabled=true, persistence.enabled=true, OR allowEphemeralBudget=true.
 persistence:
   enabled: false
   size: 1Gi
   storageClassName: ""
+
+# Explicit opt-in ONLY for disposable dev/CI installs where losing hard-ceiling spend state on restart is acceptable.
+allowEphemeralBudget: false
+
+budgetPolicy:
+  orgLimitMicroUsd: "500000000"
 
 gatewayConfig:
   tenantId: "${TENANT_ID}"
@@ -62,13 +72,24 @@ otelSidecar:
   image: otel/opentelemetry-collector-contrib:0.120.0
   endpointPort: 4318
   externalOtlpEndpoint: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
 
 networkPolicy:
   enabled: true
   allowDns: true
-  # Default 0 prevents unrestricted 0.0.0.0/0:5432 egress. When setting allowPostgresPort: 5432,
-  # you MUST also configure postgresCidrs and/or postgresPodSelector so egress is strictly scoped.
+  # Default 0 prevents unrestricted egress. When postgres.enabled=true (or allowPostgresPort > 0),
+  # you MUST also configure scoped postgresCidrs and/or postgresPodSelector (0.0.0.0/0 and ::/0 rejected).
   allowPostgresPort: 0
   postgresCidrs: []
   postgresPodSelector: {}
+  # If empty, automatically inherits gatewayConfig.approvedProviderCidrs (0.0.0.0/0 and ::/0 rejected).
   allowedEgressCidrs: []
+  # Optional SIEM/OTLP external egress rules when otelSidecar.externalOtlpEndpoint is set.
+  otlpEgressPort: 4318
+  otlpEgressCidrs: []

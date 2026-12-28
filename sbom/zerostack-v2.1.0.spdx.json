@@ -1,23 +1,23 @@
 {
   "SPDXID": "SPDXRef-DOCUMENT",
   "creationInfo": {
-    "created": "2026-12-28T20:36:41Z",
+    "created": "2026-12-28T22:08:09Z",
     "creators": [
       "Organization: CreativeUnCommons Software",
       "Tool: zerostack-generate-sbom-2.1.0"
     ]
   },
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://creativeuncommonssoftware.com/spdx/zerostack-2.1.0-aarch64-apple-darwin/6bc576f5-59a1-4e89-9460-c1987131c637",
+  "documentNamespace": "https://creativeuncommonssoftware.com/spdx/zerostack-2.1.0-aarch64-apple-darwin/2261b33b-95f5-45f2-b933-04cdcdc5fd98",
   "name": "zerostack-2.1.0-aarch64-apple-darwin",
   "packages": [
     {
-      "SPDXID": "SPDXRef-agenttrace-py-190fe2495213",
+      "SPDXID": "SPDXRef-agenttrace-py-c5709a2c460e",
       "downloadLocation": "NOASSERTION",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
-          "referenceLocator": "pkg:generic/zerostack-agenttrace-py@1.0.0-rc1",
+          "referenceLocator": "pkg:generic/zerostack-agenttrace-py@2.1.0",
           "referenceType": "purl"
         }
       ],
@@ -25,7 +25,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "name": "agenttrace-py",
-      "versionInfo": "1.0.0-rc1"
+      "versionInfo": "2.1.0"
     },
     {
       "SPDXID": "SPDXRef-aho-corasick-0e992036c2ab",
@@ -172,12 +172,12 @@
       "versionInfo": "0.2.17"
     },
     {
-      "SPDXID": "SPDXRef-hypergate-py-08cb2fedfcc2",
+      "SPDXID": "SPDXRef-hypergate-py-e9d86d29729e",
       "downloadLocation": "NOASSERTION",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
-          "referenceLocator": "pkg:generic/zerostack-hypergate-py@0.1.0",
+          "referenceLocator": "pkg:generic/zerostack-hypergate-py@2.1.0",
           "referenceType": "purl"
         }
       ],
@@ -185,7 +185,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "name": "hypergate-py",
-      "versionInfo": "0.1.0"
+      "versionInfo": "2.1.0"
     },
     {
       "SPDXID": "SPDXRef-itoa-c4158b51c52a",
@@ -588,12 +588,12 @@
       "versionInfo": "0.8.66"
     },
     {
-      "SPDXID": "SPDXRef-zeroguard-py-4e7f0f91840e",
+      "SPDXID": "SPDXRef-zeroguard-py-b500404405b1",
       "downloadLocation": "NOASSERTION",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
-          "referenceLocator": "pkg:generic/zerostack-zeroguard-py@0.1.0",
+          "referenceLocator": "pkg:generic/zerostack-zeroguard-py@2.1.0",
           "referenceType": "purl"
         }
       ],
@@ -601,7 +601,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "name": "zeroguard-py",
-      "versionInfo": "0.1.0"
+      "versionInfo": "2.1.0"
     },
     {
       "SPDXID": "SPDXRef-zeroguard-rs-8d74c8dcf293",
@@ -620,12 +620,12 @@
       "versionInfo": "2.1.0"
     },
     {
-      "SPDXID": "SPDXRef-zeroleak-py-06be82299529",
+      "SPDXID": "SPDXRef-zeroleak-py-e2bce753f8fe",
       "downloadLocation": "NOASSERTION",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
-          "referenceLocator": "pkg:generic/zerostack-zeroleak-py@1.0.0-rc1",
+          "referenceLocator": "pkg:generic/zerostack-zeroleak-py@2.1.0",
           "referenceType": "purl"
         }
       ],
@@ -633,7 +633,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "name": "zeroleak-py",
-      "versionInfo": "1.0.0-rc1"
+      "versionInfo": "2.1.0"
     },
     {
       "SPDXID": "SPDXRef-zeroleak-rs-a03fda957933",
@@ -652,12 +652,12 @@
       "versionInfo": "2.1.0"
     },
     {
-      "SPDXID": "SPDXRef-zeroloop-py-4de6a84cb8e9",
+      "SPDXID": "SPDXRef-zeroloop-py-da5bfe918bb6",
       "downloadLocation": "NOASSERTION",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
-          "referenceLocator": "pkg:generic/zerostack-zeroloop-py@1.0.0-rc1",
+          "referenceLocator": "pkg:generic/zerostack-zeroloop-py@2.1.0",
           "referenceType": "purl"
         }
       ],
@@ -665,15 +665,15 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "name": "zeroloop-py",
-      "versionInfo": "1.0.0-rc1"
+      "versionInfo": "2.1.0"
     },
     {
-      "SPDXID": "SPDXRef-zeromcp-py-fbadf40e5526",
+      "SPDXID": "SPDXRef-zeromcp-py-bc262eb7d995",
       "downloadLocation": "NOASSERTION",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
-          "referenceLocator": "pkg:generic/zerostack-zeromcp-py@1.0.0-rc1",
+          "referenceLocator": "pkg:generic/zerostack-zeromcp-py@2.1.0",
           "referenceType": "purl"
         }
       ],
@@ -681,7 +681,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "name": "zeromcp-py",
-      "versionInfo": "1.0.0-rc1"
+      "versionInfo": "2.1.0"
     },
     {
       "SPDXID": "SPDXRef-zeromcp-rs-544549add46a",
@@ -718,32 +718,32 @@
   ],
   "relationships": [
     {
-      "relatedSpdxElement": "SPDXRef-zeromcp-py-fbadf40e5526",
+      "relatedSpdxElement": "SPDXRef-zeromcp-py-bc262eb7d995",
       "relationshipType": "DESCRIBES",
       "spdxElementId": "SPDXRef-DOCUMENT"
     },
     {
-      "relatedSpdxElement": "SPDXRef-hypergate-py-08cb2fedfcc2",
+      "relatedSpdxElement": "SPDXRef-hypergate-py-e9d86d29729e",
       "relationshipType": "DESCRIBES",
       "spdxElementId": "SPDXRef-DOCUMENT"
     },
     {
-      "relatedSpdxElement": "SPDXRef-zeroleak-py-06be82299529",
+      "relatedSpdxElement": "SPDXRef-zeroleak-py-e2bce753f8fe",
       "relationshipType": "DESCRIBES",
       "spdxElementId": "SPDXRef-DOCUMENT"
     },
     {
-      "relatedSpdxElement": "SPDXRef-zeroloop-py-4de6a84cb8e9",
+      "relatedSpdxElement": "SPDXRef-zeroloop-py-da5bfe918bb6",
       "relationshipType": "DESCRIBES",
       "spdxElementId": "SPDXRef-DOCUMENT"
     },
     {
-      "relatedSpdxElement": "SPDXRef-agenttrace-py-190fe2495213",
+      "relatedSpdxElement": "SPDXRef-agenttrace-py-c5709a2c460e",
       "relationshipType": "DESCRIBES",
       "spdxElementId": "SPDXRef-DOCUMENT"
     },
     {
-      "relatedSpdxElement": "SPDXRef-zeroguard-py-4e7f0f91840e",
+      "relatedSpdxElement": "SPDXRef-zeroguard-py-b500404405b1",
       "relationshipType": "DESCRIBES",
       "spdxElementId": "SPDXRef-DOCUMENT"
     },

@@ -217,10 +217,76 @@ class OutboxOTLPRelay:
             self._thread = None
 
     def flush_once(self) -> int:
+        # Prefer real AuditOutboxV2 contract: claim_pending_outbox() -> List[AuditEventRecord]
+        # + record_export_outcome(event_ids, disposition, claim_token=..., error=...).
+        if hasattr(self._outbox, "claim_pending_outbox"):
+            claimed = self._outbox.claim_pending_outbox(limit=self._batch_size)
+            if not claimed:
+                return 0
+            serialized: List[Dict[str, Any]] = []
+            event_ids: List[str] = []
+            claim_tokens: List[Optional[str]] = []
+            for rec in claimed:
+                if isinstance(rec, Mapping):
+                    d = dict(rec)
+                else:
+                    ev_cls = getattr(rec, "event_class", "")
+                    d = {
+                        "seq_no": int(getattr(rec, "seq_no", 0)),
+                        "event_id": str(getattr(rec, "event_id", "")),
+                        "tenant_id": str(getattr(rec, "tenant_id", "")),
+                        "event_class": getattr(ev_cls, "value", str(ev_cls)),
+                        "event_type": str(getattr(rec, "event_type", "")),
+                        "actor_principal": str(getattr(rec, "actor_principal", "")),
+                        "occurred_at_ms": int(getattr(rec, "occurred_at_ms", 0)),
+                        "salted_payload_digest": str(getattr(rec, "salted_payload_digest", "")),
+                        "prev_hash": str(getattr(rec, "prev_hash", "")),
+                        "event_hash": str(getattr(rec, "event_hash", "")),
+                    }
+                    ct = getattr(rec, "claim_token", None)
+                if not isinstance(rec, Mapping):
+                    claim_tokens.append(str(ct) if ct is not None else None)
+                else:
+                    ct_m = rec.get("claim_token")
+                    claim_tokens.append(str(ct_m) if ct_m is not None else None)
+                if d.get("event_id"):
+                    event_ids.append(str(d["event_id"]))
+                serialized.append(d)
+
+            res = self._exporter.export_logs(serialized) if hasattr(self._exporter, "export_logs") else None
+            # NEVER evaluate bool(OTLPExportResult) — dataclass instances are always truthy!
+            disp_raw = getattr(res, "disposition", None) if res is not None else None
+            if disp_raw is None:
+                # Legacy boolean exporter fallback
+                is_exported = bool(res)
+                disp_str = "EXPORTED" if is_exported else "RETRYABLE"
+                err_msg = "" if is_exported else "export_logs returned falsy"
+            else:
+                disp_str = str(getattr(disp_raw, "value", disp_raw))
+                is_exported = (disp_str == "EXPORTED")
+                err_msg = str(getattr(res, "error_message", "") or "")
+
+            if hasattr(self._outbox, "record_export_outcome") and event_ids:
+                # Group by claim_token so per-row leases match exactly
+                by_token: Dict[Optional[str], List[str]] = {}
+                for eid, tok in zip(event_ids, claim_tokens):
+                    by_token.setdefault(tok, []).append(eid)
+                for tok, ids in by_token.items():
+                    self._outbox.record_export_outcome(ids, disp_str, claim_token=tok, error=err_msg)
+
+            if is_exported:
+                self.shipped_count += len(serialized)
+                return len(serialized)
+            self.failed_count += len(serialized)
+            return 0
+
+        # Legacy mock fallback (claim_pending_batch / mark_delivered)
         claimed = self._outbox.claim_pending_batch(limit=self._batch_size) if hasattr(self._outbox, "claim_pending_batch") else []
         if not claimed:
             return 0
-        ok = self._exporter.export_logs(claimed) if hasattr(self._exporter, "export_logs") else False
+        raw_res = self._exporter.export_logs(claimed) if hasattr(self._exporter, "export_logs") else False
+        disp_raw = getattr(raw_res, "disposition", None)
+        ok = (str(getattr(disp_raw, "value", disp_raw)) == "EXPORTED") if disp_raw is not None else bool(raw_res)
         if ok:
             self.shipped_count += len(claimed)
             if hasattr(self._outbox, "mark_delivered"):
@@ -357,9 +423,11 @@ def build_gateway_from_config_dir(
     bind_container: bool = False,
     ca_bundle: Optional[str] = None,
     enable_sse: bool = True,
+    validate_only: bool = False,
     token_validator: Optional[Any] = None,
     killswitch_client: Optional[Any] = None,
     otlp_exporter: Optional[Any] = None,
+    audit_outbox: Optional[Any] = None,
 ) -> Tuple[Optional[GatewayV2Dispatcher], GatewayServeValidationResult]:
     """
     Validate a ZeroStack config directory and build a production-wired `GatewayV2Dispatcher`.
@@ -487,8 +555,23 @@ def build_gateway_from_config_dir(
                     f"Route {rid!r} missing explicit integer verified_at_ms / expires_at_ms in retention_policy.json"
                 )
                 continue
+            if v_ms >= e_ms:
+                errors.append(
+                    f"Route {rid!r} has invalid retention window (verified_at_ms={v_ms} >= expires_at_ms={e_ms})"
+                )
+                continue
+            if v_ms > now_ms + 300_000:
+                errors.append(
+                    f"Route {rid!r} verified_at_ms={v_ms} is in the future"
+                )
+                continue
             if e_ms <= now_ms:
                 errors.append(f"Route {rid!r} retention attestation has expired (expires_at_ms={e_ms})")
+                continue
+            if not att_ref or att_ref.startswith("${") or att_ref.lower() in ("todo", "placeholder", "changeme", "replace-me"):
+                errors.append(
+                    f"Route {rid!r} requires a non-placeholder zdr_contractual_attestation_ref"
+                )
                 continue
             if (e_ms - now_ms) < seven_days_ms:
                 warnings.append(f"Route {rid!r} retention attestation expires in < 7 days")
@@ -567,7 +650,10 @@ def build_gateway_from_config_dir(
         pg_db = env_map.get("ZEROSTACK_POSTGRES_DB", "zerostack").strip() or "zerostack"
         pg_user = urllib.parse.quote(env_map.get("ZEROSTACK_POSTGRES_USER", "zerostack").strip(), safe="")
         pg_pass = urllib.parse.quote(env_map.get("ZEROSTACK_POSTGRES_PASSWORD", ""), safe="")
+        pg_sslmode = env_map.get("ZEROSTACK_POSTGRES_SSLMODE", "").strip()
         pg_dsn = f"postgresql://{pg_user}:{pg_pass}@{pg_host}:{pg_port}/{urllib.parse.quote(pg_db, safe='')}"
+        if pg_sslmode:
+            pg_dsn += f"?sslmode={urllib.parse.quote(pg_sslmode, safe='')}"
     postgres_enabled = bool(pg_dsn)
     budget_enabled = bool(budget_db or pg_dsn)
     if not budget_enabled and not allow_unbudgeted:
@@ -576,20 +662,45 @@ def build_gateway_from_config_dir(
             "or explicitly pass --allow-unbudgeted)"
         )
 
+    # Validate optional policy.json strictly (fail closed on corrupt or error-bearing policy file!)
+    guard_engine = None
+    policy_file = cfg_path / "policy.json"
+    if policy_file.exists():
+        try:
+            loaded_rules, policy_diags = zeroguard.load_policy_file(policy_file)
+            policy_errs = [d for d in (policy_diags or ()) if getattr(d, "severity", "") == "error"]
+            if policy_errs:
+                msgs = "; ".join(f"{getattr(d, 'code', 'E001')}: {getattr(d, 'message', d)}" for d in policy_errs)
+                errors.append(f"Corrupt or invalid policy.json (failing closed): {msgs}")
+            else:
+                guard_engine = zeroguard.ZeroGuardEngine(rules=loaded_rules)
+        except Exception as exc:
+            errors.append(f"Corrupt or invalid policy.json (failing closed): {exc}")
+
+    # Validate optional ZEROSTACK_OTLP_ENDPOINT early (non-loopback plaintext HTTP rejected)
+    eff_otlp_exporter = otlp_exporter
+    otlp_env_url = env_map.get("ZEROSTACK_OTLP_ENDPOINT", "").strip()
+    if eff_otlp_exporter is None and otlp_env_url:
+        try:
+            from otlp_exporter_v2 import OTLPHTTPExporterV2
+            eff_otlp_exporter = OTLPHTTPExporterV2(otlp_env_url, service_name="zerostack-gateway")
+        except Exception as exc:
+            errors.append(f"Invalid ZEROSTACK_OTLP_ENDPOINT {otlp_env_url!r}: {exc}")
+
     if unicodedata.unidata_version != UNICODE_VERSION_EXPECTED:
         warnings.append(
             f"Runtime Unicode version {unicodedata.unidata_version!r} differs from Rust zeroleak-rs pinned table "
             f"{UNICODE_VERSION_EXPECTED!r} (see CONFORMANCE_SPEC.md §3)."
         )
 
-    if errors:
+    if errors or validate_only:
         return None, GatewayServeValidationResult(
-            ready=False,
+            ready=not bool(errors),
             config_dir=str(cfg_path),
             host=norm_host,
             port=port,
             unix_socket=unix_socket,
-            routes_loaded=len(route_urls),
+            routes_loaded=len(attestations) if not errors else len(route_urls),
             egress_rules_loaded=len(egress_rules),
             sse_enabled=enable_sse,
             budget_enabled=budget_enabled,
@@ -598,7 +709,7 @@ def build_gateway_from_config_dir(
             warnings=tuple(warnings),
             auth_enabled=validator is not None,
             postgres_enabled=postgres_enabled,
-            otlp_relay_enabled=otlp_exporter is not None,
+            otlp_relay_enabled=eff_otlp_exporter is not None,
         )
 
     retention_policy = RetentionPolicy(tuple(attestations))
@@ -608,14 +719,19 @@ def build_gateway_from_config_dir(
         m = route_models.get(route_id, "")
         return model_pricing.get(m, _DEFAULT_PRICING)
 
-    def _route_selector(protocol: str, body: Dict[str, Any]) -> str:
+    def _route_selector(protocol: str, body: Dict[str, Any], norm_path: str = "") -> str:
         req_model = str(body.get("model") or "")
         resolved_model = model_aliases.get(req_model, req_model)
-        # 1. Exact protocol + model match
+        # 1. Exact protocol + URI endpoint match (for path-addressed Bedrock/Vertex/Azure routes)
+        if norm_path and protocol in ("bedrock", "vertex", "azure_openai"):
+            for att in attestations:
+                if att.protocol == protocol and att.endpoint == norm_path:
+                    return att.route_id
+        # 2. Exact protocol + model match
         for att in attestations:
             if att.protocol == protocol and att.model == resolved_model:
                 return att.route_id
-        # 2. Protocol-only fallback when single route matches
+        # 3. Protocol-only fallback when single route matches
         for att in attestations:
             if att.protocol == protocol:
                 return att.route_id
@@ -718,38 +834,40 @@ def build_gateway_from_config_dir(
         team_limit = int(bp_scopes["team_limit_micro_usd"]) if "team_limit_micro_usd" in bp_scopes else None
         principal_limit = int(bp_scopes["principal_limit_micro_usd"]) if "principal_limit_micro_usd" in bp_scopes else None
         session_limit = int(bp_scopes["session_limit_micro_usd"]) if "session_limit_micro_usd" in bp_scopes else None
+        configured_scopes: set[Tuple[str, str]] = {("org", "default")}
+        configured_scopes_lock = threading.Lock()
         ledger.configure_scope("org", "default", org_limit)
+
+        def _ensure_scope_configured(scope_type: str, scope_id: str, limit: int) -> None:
+            key = (scope_type, scope_id)
+            with configured_scopes_lock:
+                if key in configured_scopes:
+                    return
+            try:
+                ledger.configure_scope(scope_type, scope_id, limit)
+                with configured_scopes_lock:
+                    configured_scopes.add(key)
+            except Exception:
+                pass
 
         def _scope_for(identity: Any) -> Dict[str, str]:
             tenant = getattr(identity, "tenant_id", None) if identity is not None else None
             org_id = tenant if (tenant and tenant != "default") else "default"
             if org_id != "default":
-                try:
-                    ledger.configure_scope("org", org_id, org_limit)
-                except Exception:
-                    pass
+                _ensure_scope_configured("org", org_id, org_limit)
             scopes: Dict[str, str] = {"org": org_id}
             if identity is not None:
                 team_id = getattr(identity, "team_id", None) or getattr(identity, "team", None)
                 if team_id and team_limit is not None:
-                    try:
-                        ledger.configure_scope("team", str(team_id), team_limit)
-                    except Exception:
-                        pass
+                    _ensure_scope_configured("team", str(team_id), team_limit)
                     scopes["team"] = str(team_id)
                 principal_id = getattr(identity, "principal_id", None)
                 if principal_id and principal_limit is not None:
-                    try:
-                        ledger.configure_scope("principal", str(principal_id), principal_limit)
-                    except Exception:
-                        pass
+                    _ensure_scope_configured("principal", str(principal_id), principal_limit)
                     scopes["principal"] = str(principal_id)
                 session_id = getattr(identity, "jti", None)
                 if session_id and session_limit is not None:
-                    try:
-                        ledger.configure_scope("session", str(session_id), session_limit)
-                    except Exception:
-                        pass
+                    _ensure_scope_configured("session", str(session_id), session_limit)
                     scopes["session"] = str(session_id)
             return scopes
 
@@ -823,15 +941,50 @@ def build_gateway_from_config_dir(
             return True
         return identity is not None
 
-    # Optional config-dir ZeroGuard policy & killswitch wiring
-    guard_engine = None
-    policy_file = cfg_path / "policy.json"
-    if policy_file.exists():
+    # Optional AuditOutboxV2 sharing the gateway ledger DB (when explicitly supplied or OTLP active)
+    eff_outbox = audit_outbox
+    if eff_outbox is None and eff_otlp_exporter is not None and ledger is not None:
         try:
-            loaded_rules, _ = zeroguard.load_policy_file(policy_file)
-            guard_engine = zeroguard.ZeroGuardEngine(rules=loaded_rules)
+            from audit_outbox_v2 import AuditOutboxV2
+            eff_outbox = AuditOutboxV2(
+                budget_ledger=ledger,
+                deployment_profile="Solo/Local",
+                allow_plaintext_local=True,
+            )
         except Exception as exc:
-            warnings.append(f"Failed to load optional policy.json: {exc}")
+            warnings.append(f"AuditOutboxV2 auto-init skipped: {exc}")
+
+    # Optional killswitch directory wiring via ZEROSTACK_KILLSWITCH_DIR
+    eff_killswitch = killswitch_client
+    ks_dir_env = env_map.get("ZEROSTACK_KILLSWITCH_DIR", "").strip()
+    if eff_killswitch is None and ks_dir_env:
+        try:
+            from killswitch_v2 import KillswitchClient
+            eff_killswitch = KillswitchClient(ks_dir_env)
+        except Exception as exc:
+            errors.append(f"Failed to initialize KillswitchClient from ZEROSTACK_KILLSWITCH_DIR: {exc}")
+            if ledger is not None:
+                try:
+                    ledger.close()
+                except Exception:
+                    pass
+            return None, GatewayServeValidationResult(
+                ready=False,
+                config_dir=str(cfg_path),
+                host=norm_host,
+                port=port,
+                unix_socket=unix_socket,
+                routes_loaded=len(attestations),
+                egress_rules_loaded=len(egress_rules),
+                sse_enabled=enable_sse,
+                budget_enabled=budget_enabled,
+                unresolved_env_vars=tuple(unresolved),
+                errors=tuple(errors),
+                warnings=tuple(warnings),
+                auth_enabled=validator is not None,
+                postgres_enabled=postgres_enabled,
+                otlp_relay_enabled=eff_otlp_exporter is not None,
+            )
 
     dispatcher = GatewayV2Dispatcher(
         retention_policy=retention_policy,
@@ -847,8 +1000,8 @@ def build_gateway_from_config_dir(
         request_accounting_hooks=request_hooks,
         model_alias_resolver=(lambda m: model_aliases.get(m, m)) if model_aliases else None,
         guard_engine=guard_engine,
-        killswitch_client=killswitch_client,
-        otlp_exporter=otlp_exporter,
+        killswitch_client=eff_killswitch,
+        otlp_exporter=eff_otlp_exporter,
         reserve_attempt_fn=reserve_fn,
         token_validator=validator,
         masker=masker,
@@ -861,8 +1014,9 @@ def build_gateway_from_config_dir(
     # Attach runtime handles for clean inspection/shutdown
     dispatcher._ledger = ledger  # type: ignore[attr-defined]
     dispatcher._guard = guard_engine  # type: ignore[attr-defined]
-    dispatcher._killswitch = killswitch_client  # type: ignore[attr-defined]
-    dispatcher._otlp_exporter = otlp_exporter  # type: ignore[attr-defined]
+    dispatcher._killswitch = eff_killswitch  # type: ignore[attr-defined]
+    dispatcher._otlp_exporter = eff_otlp_exporter  # type: ignore[attr-defined]
+    dispatcher._audit_outbox = eff_outbox  # type: ignore[attr-defined]
 
     return dispatcher, GatewayServeValidationResult(
         ready=True,
@@ -879,7 +1033,7 @@ def build_gateway_from_config_dir(
         warnings=tuple(warnings),
         auth_enabled=validator is not None,
         postgres_enabled=postgres_enabled,
-        otlp_relay_enabled=otlp_exporter is not None,
+        otlp_relay_enabled=eff_otlp_exporter is not None,
     )
 
 
@@ -899,19 +1053,24 @@ def serve_gateway(
     bind_container: bool = False,
     ca_bundle: Optional[str] = None,
     enable_sse: bool = True,
+    prebuilt_dispatcher: Optional[GatewayV2Dispatcher] = None,
+    prebuilt_validation: Optional[GatewayServeValidationResult] = None,
 ) -> None:
-    dispatcher, val = build_gateway_from_config_dir(
-        config_dir,
-        host=host,
-        port=port,
-        unix_socket=unix_socket,
-        budget_db=budget_db,
-        allow_unbudgeted=allow_unbudgeted,
-        allow_unauth_loopback=allow_unauth_loopback,
-        bind_container=bind_container,
-        ca_bundle=ca_bundle,
-        enable_sse=enable_sse,
-    )
+    if prebuilt_dispatcher is not None and prebuilt_validation is not None:
+        dispatcher, val = prebuilt_dispatcher, prebuilt_validation
+    else:
+        dispatcher, val = build_gateway_from_config_dir(
+            config_dir,
+            host=host,
+            port=port,
+            unix_socket=unix_socket,
+            budget_db=budget_db,
+            allow_unbudgeted=allow_unbudgeted,
+            allow_unauth_loopback=allow_unauth_loopback,
+            bind_container=bind_container,
+            ca_bundle=ca_bundle,
+            enable_sse=enable_sse,
+        )
     if not val.ready or dispatcher is None:
         raise RuntimeError(f"Gateway config validation failed: {'; '.join(val.errors)}")
     server = PrivateGatewayV2Server(
@@ -923,9 +1082,11 @@ def serve_gateway(
     )
     otlp_relay = None
     otlp_exp = getattr(dispatcher, "_otlp_exporter", None)
-    led = getattr(dispatcher, "_ledger", None)
-    if otlp_exp is not None and led is not None and hasattr(led, "claim_pending_batch"):
-        otlp_relay = OutboxOTLPRelay(led, otlp_exp)
+    outbox_obj = getattr(dispatcher, "_audit_outbox", None) or getattr(dispatcher, "_ledger", None)
+    if otlp_exp is not None and outbox_obj is not None and (
+        hasattr(outbox_obj, "claim_pending_outbox") or hasattr(outbox_obj, "claim_pending_batch")
+    ):
+        otlp_relay = OutboxOTLPRelay(outbox_obj, otlp_exp)
         otlp_relay.start()
     server.start()
     stop_evt = threading.Event()

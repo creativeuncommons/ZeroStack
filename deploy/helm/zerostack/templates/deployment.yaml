@@ -1,6 +1,15 @@
 {{- if and (gt (int .Values.replicaCount) 1) (not .Values.postgres.enabled) -}}
 {{- fail "replicaCount > 1 requires postgres.enabled=true (SQLite budgetDbPath is strictly single-coordinator)" -}}
 {{- end -}}
+{{- if and (not .Values.postgres.enabled) (not .Values.persistence.enabled) (not .Values.allowEphemeralBudget) -}}
+{{- fail "Refusing ephemeral emptyDir budget ledger: enable persistence.enabled=true, postgres.enabled=true, or explicitly set allowEphemeralBudget=true for disposable dev/CI only" -}}
+{{- end -}}
+{{- if not .Values.existingSecretName -}}
+{{- fail "existingSecretName is required (never deploy without runtime credentials Secret reference)" -}}
+{{- end -}}
+{{- if and .Values.postgres.enabled .Values.networkPolicy.enabled (eq (int (.Values.networkPolicy.allowPostgresPort | default 0)) 0) -}}
+{{- fail "postgres.enabled=true with networkPolicy.enabled=true requires networkPolicy.allowPostgresPort (e.g. 5432) and scoped postgresCidrs/postgresPodSelector" -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -11,16 +20,27 @@ metadata:
     app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 spec:
   replicas: {{ .Values.replicaCount }}
+  {{- if not .Values.postgres.enabled }}
+  strategy:
+    type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: zerostack
       app.kubernetes.io/instance: {{ .Release.Name }}
   template:
     metadata:
+      annotations:
+        checksum/gateway-config: {{ include (print $.Template.BasePath "/configmap-gateway.yaml") . | sha256sum }}
+        checksum/otel-config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
       labels:
         app.kubernetes.io/name: zerostack
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
+      {{- if .Values.serviceAccountName }}
+      serviceAccountName: {{ .Values.serviceAccountName | quote }}
+      {{- end }}
+      automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
@@ -44,6 +64,11 @@ spec:
             - "--budget-db"
             - {{ .Values.budgetDbPath | quote }}
             {{- end }}
+          {{- if .Values.otelSidecar.enabled }}
+          env:
+            - name: ZEROSTACK_OTLP_ENDPOINT
+              value: "http://127.0.0.1:{{ .Values.otelSidecar.endpointPort }}"
+          {{- end }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           resources:
@@ -80,6 +105,8 @@ spec:
           args: ["--config=/etc/otelcol/config.yaml"]
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.otelSidecar.resources | nindent 12 }}
           ports:
             - name: otlp-http
               containerPort: {{ .Values.otelSidecar.endpointPort }}

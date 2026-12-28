@@ -26,7 +26,7 @@ Explicit separation between **CI-tested live**, **protocol-fixture / unit tested
 | **OpenAI Codex CLI** | Native `--harness codex` + `/v1/responses` gateway SSE | **Protocol-Fixture Tested** |
 | **Google Antigravity** | Native `--harness antigravity` (`.agents/hooks.json`) + `PostInvocation` | **CI-Tested Live** (`test_zeroguard.py`) |
 | **Cursor / Windsurf / Cline / Claude Desktop / VS Code** | `ZeroMCP` stdio MCP server (`2024-11-05`) | **Documented Recipe** |
-| **OpenAI / Anthropic Python SDKs** | `wrap_openai()` / `wrap_anthropic()` (sync/async + streaming) | **CI-Tested Live** (mocked SDK + live Colab `qwen2.5:3b`) |
+| **OpenAI / Anthropic Python SDKs** | `wrap_openai()` (`chat.completions` + `responses` sync/async/streaming) / `wrap_anthropic()` | **CI-Tested (Mocked SDK)** + Live Colab `qwen2.5:3b` |
 | **LangChain / LangGraph / CrewAI / AutoGen / ADK / PydanticAI** | Pre-wire `ThreeRepMasker` + `ZeroGuardEngine` + `ZeroMCP` | **Documented Recipe** |
 
 ---
@@ -47,9 +47,9 @@ Explicit separation between **CI-tested live**, **protocol-fixture / unit tested
 | Integration | Built-In Support | Qualification Status |
 | :--- | :--- | :---: |
 | **Direct OpenAI / Anthropic APIs** | ZDR `store=False`, chunked SSE, split-chunk unmasking | **Protocol-Fixture Tested** (paid live account: `unverified` until customer attests) |
-| **AWS Bedrock (`converse` / `converse-stream`)** | SigV4 + `AWSCredentialsProvider` + CRC32 event-stream + split unmask | **Protocol-Fixture Tested** (paid AWS account & PrivateLink: `unverified`) |
+| **AWS Bedrock (`converse` / `converse-stream`)** | SigV4 + `AWSCredentialsProvider` + CRC32 event-stream + split unmask (normalized downstream to SSE) | **Protocol-Fixture Tested** (paid AWS account & PrivateLink: `unverified`) |
 | **Azure OpenAI** | `api-version` validation, `api-key` or Entra bearer, ZDR `store=False` + `[DONE]` + split unmask | **Protocol-Fixture Tested** (paid Azure account & Private Endpoint: `unverified`) |
 | **Google Vertex AI** | `VertexOAuthTokenProvider` (env/metadata/SA JWT via `egress_adapter`) + SSE + split unmask | **Protocol-Fixture Tested** (paid GCP account & PSC: `unverified`) |
-| **Okta / Microsoft Entra ID JWKS (`RS256`/`ES256`)** | `IssuerProfile` + `JWKSExternalVerifier` (`stale_grace_s` fail-closed, `use`/`alg` filter) | **CI-Tested Live** (`cryptography` synthetic issuer; customer tenant OBO: `unverified`) |
-| **Kubernetes Helm + NetworkPolicy** | Required ZDR timestamps, scoped PG egress, multi-replica guard, OTel `traces`+`logs` | **CI-Tested Live** (ephemeral `kind` cluster; customer EKS/GKE/AKS: `unverified`) |
+| **Okta / Microsoft Entra ID JWKS (`RS256`/`ES256`)** | `IssuerProfile` + `JWKSExternalVerifier` (`stale_grace_s` fail-closed, `use`/`alg` filter) | **CI-Tested (Synthetic Issuer)** (`cryptography`; customer tenant OBO: `unverified`) |
+| **Kubernetes Helm + NetworkPolicy** | Required ZDR timestamps, durable PG/PVC guard, `Recreate` strategy, `0.0.0.0/0` block, OTel `traces`+`logs` | **CI-Tested Live (`kind`, OTel+PVC)**; HA PG render template-tested; EKS/GKE/AKS: `unverified` |
 | **OTLP/HTTP SIEM (Splunk / Datadog / Sentinel / Langfuse)** | `OTLPHTTPExporterV2` + `OutboxOTLPRelay` | **Protocol-Fixture Tested** (customer SIEM sink: `unverified`) |

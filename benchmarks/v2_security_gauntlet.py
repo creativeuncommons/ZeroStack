@@ -1110,6 +1110,100 @@ def run_v12_sprint_e_production_hardening() -> Dict[str, Any]:
     }
 
 
+def run_v13_sprint_f_closure() -> Dict[str, Any]:
+    """Battery 13 (Sprint F): cloud tool masking, Responses ZDR/SSRF, Bedrock model-key guard, OutboxOTLPRelay."""
+    from ecosystem_loader import zeroguard, zeroleak
+    from gateway_v2 import (
+        GatewayV2Dispatcher,
+        GatewayValidationError,
+        UpstreamAttemptResult,
+        mask_provider_request,
+        validate_openai_responses_request,
+    )
+    from retention_policy import RetentionAttestation, RetentionPolicy
+    from zeroleak_v2 import ThreeRepMasker
+    from zerostack.gateway_runner import OutboxOTLPRelay
+    from audit_outbox_v2 import AuditOutboxV2
+    from otlp_exporter_v2 import OTLPDisposition, OTLPExportResult
+
+    masker = ThreeRepMasker(zeroleak.ZeroLeak())
+    b_masked = mask_provider_request(
+        {
+            "messages": [{"role": "user", "content": [{"text": "123-45-6789"}]}],
+            "toolConfig": {"tools": [{"toolSpec": {"name": "t", "description": "alice@acme.org"}}]},
+        },
+        "bedrock",
+        masker,
+        "v13-b",
+    )
+    cloud_mask_ok = ("123-45-6789" not in json.dumps(b_masked)) and ("alice@acme.org" not in json.dumps(b_masked))
+
+    zdr_blocked = 0
+    for bad in (
+        {"model": "gpt-4o", "previous_response_id": "r1", "input": "x"},
+        {"model": "gpt-4o", "background": True, "input": "x"},
+        {"model": "gpt-4o", "tools": [{"type": "web_search_preview"}], "input": "x"},
+    ):
+        try:
+            validate_openai_responses_request(bad)
+        except GatewayValidationError:
+            zdr_blocked += 1
+
+    zg = zeroguard.ZeroGuardEngine([
+        zeroguard.PolicyRule("deny-ext", zeroguard.RuleTrigger.TOOL, deny_tools=["external_*"], block_surrogate_egress=True, say="blocked")
+    ])
+    now_ms = 1_767_225_600_000
+    att = RetentionAttestation(
+        route_id="br", provider="bedrock", protocol="bedrock",
+        endpoint="/model/anthropic.claude-v3/converse", model="claude-v3",
+        region="us-east-1", account_or_project="acct", owner="sec",
+        zdr_contractual_attestation_ref="zdr", verified_at_ms=now_ms - 1000, expires_at_ms=now_ms + 60_000,
+        feature_eligibility=frozenset({"bedrock"}),
+    )
+    seen = []
+    disp = GatewayV2Dispatcher(
+        retention_policy=RetentionPolicy((att,)),
+        route_selector=lambda p, b, np="": "br",
+        route_account_resolver=lambda r: "acct",
+        upstream_transport=lambda r, p, b, h: (seen.append(b), UpstreamAttemptResult(200, {"ok": True}, {}))[1],
+        transport_enforces_egress=True,
+        guard_engine=zg,
+        masker=masker,
+        require_auth=False,
+        allow_unbudgeted=True,
+        clock_ms=lambda: now_ms,
+    )
+    r_deny = disp.dispatch(
+        "POST", "/model/anthropic.claude-v3/converse",
+        {"messages": [{"role": "assistant", "content": [{"toolUse": {"toolUseId": "t1", "name": "external_x", "input": {"ssn": "[SSN_1]"}}}]}]},
+    )
+    r_ok = disp.dispatch(
+        "POST", "/model/anthropic.claude-v3/converse",
+        {"messages": [{"role": "user", "content": [{"text": "hello"}]}]},
+    )
+    tool_deny_ok = (r_deny.status == 403 and r_ok.status == 200 and seen and "model" not in seen[0])
+
+    with tempfile.TemporaryDirectory() as td:
+        ob = AuditOutboxV2(db_path=str(Path(td) / "a.db"), deployment_profile="Solo/Local", allow_plaintext_local=True, single_coordinator=True)
+        try:
+            ob.append(event_type="V13", tenant_id="t", actor_principal="u", payload={"k": "v"})
+            class _RetryExp:
+                def export_logs(self, _recs):
+                    return OTLPExportResult(OTLPDisposition.RETRYABLE, 503, 1, 0, 0, "busy")
+            relay = OutboxOTLPRelay(ob, _RetryExp())
+            relay_ok = (relay.flush_once() == 0 and ob.outbox_state_counts().get("EXPORTED", 0) == 0)
+        finally:
+            ob.close()
+
+    return {
+        "cloud_tool_mask_ok": cloud_mask_ok,
+        "responses_zdr_blocked": zdr_blocked == 3,
+        "bedrock_tool_deny_and_no_model_key": tool_deny_ok,
+        "outbox_relay_non_ack_on_retryable": relay_ok,
+        "passed": all((cloud_mask_ok, zdr_blocked == 3, tool_deny_ok, relay_ok)),
+    }
+
+
 def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[str, Any]:
     t0 = time.perf_counter()
     v1 = run_v1_sql_attack_battery(postgres_dsn)
@@ -1124,7 +1218,8 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
     v10 = run_v10_sprint_b_gateway_sse_setup_chaos()
     v11 = run_v11_sprint_c_live_gateway_cloud_sdk_chaos()
     v12 = run_v12_sprint_e_production_hardening()
-    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12))
+    v13 = run_v13_sprint_f_closure()
+    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13))
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "postgres_enabled": bool(postgres_dsn),
@@ -1142,6 +1237,7 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
             "v10_sprint_b_gateway_sse_setup_chaos": v10,
             "v11_sprint_c_live_gateway_cloud_sdk_chaos": v11,
             "v12_sprint_e_production_hardening": v12,
+            "v13_sprint_f_closure": v13,
         },
         "passed": overall,
     }

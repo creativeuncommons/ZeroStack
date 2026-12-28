@@ -398,7 +398,7 @@ def main():
             gw_parser.print_help()
             sys.exit(2)
         try:
-            _disp, val = build_gateway_from_config_dir(
+            disp, val = build_gateway_from_config_dir(
                 args.config_dir,
                 host=args.host,
                 port=args.port,
@@ -409,6 +409,7 @@ def main():
                 bind_container=bool(args.bind_container),
                 ca_bundle=args.ca_bundle,
                 enable_sse=not bool(args.disable_sse),
+                validate_only=bool(args.validate_only),
             )
             if args.validate_only:
                 if args.json:
@@ -420,7 +421,7 @@ def main():
                     for warn in val.warnings:
                         print(f"  WARN: {warn}", file=sys.stderr)
                 sys.exit(0 if val.ready else 1)
-            if not val.ready:
+            if not val.ready or disp is None:
                 if args.json:
                     print(_json.dumps(val.to_dict(), indent=2))
                 else:
@@ -438,6 +439,8 @@ def main():
                 bind_container=bool(args.bind_container),
                 ca_bundle=args.ca_bundle,
                 enable_sse=not bool(args.disable_sse),
+                prebuilt_dispatcher=disp,
+                prebuilt_validation=val,
             )
             sys.exit(0)
         except Exception as exc:

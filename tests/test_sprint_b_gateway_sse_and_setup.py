@@ -235,7 +235,8 @@ class TestSprintBGatewaySSEAndSetup(unittest.TestCase):
         allowed_local = {
             "ecosystem_loader", "retention_policy", "egress_policy", "gateway_v2",
             "budget_v2", "zeroleak_v2", "zeromcp", "zeroleak", "hypergate", "zerostack",
-            "cloud_auth", "zeromcp_identity",
+            "cloud_auth", "zeromcp_identity", "otlp_exporter_v2", "audit_outbox_v2",
+            "killswitch_v2",
         }
         stdlib = set(sys.stdlib_module_names) | {"__future__"}
         tree = ast.parse(target.read_text(encoding="utf-8"), filename=str(target))

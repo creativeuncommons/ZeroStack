@@ -94,7 +94,20 @@ data:
       "hard_ceiling": true,
       "currency_unit": "micro_usd",
       "scopes": {
-        "org_limit_micro_usd": "500000000"
+        "org_limit_micro_usd": {{ .Values.budgetPolicy.orgLimitMicroUsd | quote }}
       }
+    }
+  policy.json: |
+    {
+      "schema_version": 1,
+      "rules": [
+        {
+          "id": "block-surrogate-egress",
+          "when": "tool",
+          "deny_tools": ["external_*"],
+          "block_surrogate_egress": true,
+          "say": "External tool calls carrying masked PII surrogates are denied."
+        }
+      ]
     }
 {{- end }}

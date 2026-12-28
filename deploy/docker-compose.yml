@@ -12,6 +12,20 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=128m
+    # Explicitly omit --budget-db so Compose ALWAYS uses PostgreSQL (never SQLite).
+    command:
+      - "python3"
+      - "-m"
+      - "zerostack.cli"
+      - "gateway"
+      - "serve"
+      - "--config-dir"
+      - "/etc/zerostack"
+      - "--bind-container"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8787"
     environment:
       OPENAI_API_KEY: "${OPENAI_API_KEY}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
@@ -28,6 +42,7 @@ services:
       ZEROSTACK_POSTGRES_DB: "${POSTGRES_DB:-zerostack}"
       ZEROSTACK_POSTGRES_USER: "${ZEROSTACK_APP_USER:-zerostack_app}"
       ZEROSTACK_POSTGRES_PASSWORD: "${ZEROSTACK_APP_PASSWORD:?ZEROSTACK_APP_PASSWORD is required}"
+      ZEROSTACK_POSTGRES_SSLMODE: "${ZEROSTACK_POSTGRES_SSLMODE:-prefer}"
       # Optional native cloud provider credentials (only set for providers enabled in retention_policy.json)
       AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID:-}"
       AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY:-}"

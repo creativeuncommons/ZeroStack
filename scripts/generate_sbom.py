@@ -36,19 +36,38 @@ def _resolve_crate_toml(repo: str, crate: str) -> Path:
     return sub if sub.exists() else (PROJECTS_ROOT / repo / crate / "Cargo.toml")
 
 
-RUST_CRATES: Tuple[Tuple[str, Path], ...] = (
-    ("zeroguard-rs", _resolve_crate_toml("ZeroGuard", "zeroguard-rs")),
-    ("zeromcp-rs", _resolve_crate_toml("ZeroMCP", "zeromcp-rs")),
-    ("zeroleak-rs", _resolve_crate_toml("ZeroLeak", "zeroleak-rs")),
+def _read_suite_version() -> str:
+    try:
+        import tomllib
+        data = tomllib.loads((SUITE_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        return str(data["project"]["version"])
+    except Exception:
+        return "2.1.0"
+
+
+_SUITE_VER = _read_suite_version()
+
+# Locked, CI-verified & release-shipped Rust crates (other *-rs dirs are non-release scratch/parity crates).
+RUST_CRATES: Tuple[Tuple[str, Path], ...] = tuple(
+    (crate, _resolve_crate_toml(repo, crate))
+    for repo, crate in (
+        ("ZeroGuard", "zeroguard-rs"),
+        ("ZeroMCP", "zeromcp-rs"),
+        ("ZeroLeak", "zeroleak-rs"),
+    )
+    if _resolve_crate_toml(repo, crate).exists()
 )
 
-PYTHON_PACKAGES: Tuple[Tuple[str, str, str], ...] = (
-    ("zeromcp-py", "1.0.0-rc1", "pkg:generic/zerostack-zeromcp-py@1.0.0-rc1"),
-    ("hypergate-py", "0.1.0", "pkg:generic/zerostack-hypergate-py@0.1.0"),
-    ("zeroleak-py", "1.0.0-rc1", "pkg:generic/zerostack-zeroleak-py@1.0.0-rc1"),
-    ("zeroloop-py", "1.0.0-rc1", "pkg:generic/zerostack-zeroloop-py@1.0.0-rc1"),
-    ("agenttrace-py", "1.0.0-rc1", "pkg:generic/zerostack-agenttrace-py@1.0.0-rc1"),
-    ("zeroguard-py", "0.1.0", "pkg:generic/zerostack-zeroguard-py@0.1.0"),
+PYTHON_PACKAGES: Tuple[Tuple[str, str, str], ...] = tuple(
+    (pkg, _SUITE_VER, f"pkg:generic/zerostack-{pkg}@{_SUITE_VER}")
+    for pkg in (
+        "zeromcp-py",
+        "hypergate-py",
+        "zeroleak-py",
+        "zeroloop-py",
+        "agenttrace-py",
+        "zeroguard-py",
+    )
 )
 
 

@@ -464,29 +464,60 @@ def wrap_openai(client: Any, pipeline: Optional[ZeroStackPipeline] = None) -> An
     responses_obj = getattr(client, "responses", None)
     orig_resp_create = getattr(responses_obj, "create", None) if responses_obj is not None else None
     if callable(orig_resp_create):
+        def _prep_resp(sess: Any, kwargs: Dict[str, Any], strict: bool, top_k: Any) -> Dict[str, Any]:
+            last_q = ""
+            if kwargs.get("instructions") is not None:
+                kwargs["instructions"], texts, _ = _mask_content(sess, kwargs["instructions"], strict=strict)
+                if texts:
+                    last_q = " ".join(texts)
+            if kwargs.get("input") is not None:
+                kwargs["input"], texts, _ = _mask_content(sess, kwargs["input"], strict=strict)
+                if texts:
+                    last_q = " ".join(texts)
+            tools = kwargs.get("tools")
+            if tools and last_q:
+                pruned = sess.prune_tools(last_q, tools, top_k=top_k)
+                pruned_names = {
+                    t.get("function", {}).get("name") or t.get("name")
+                    for t in pruned
+                }
+                kwargs["tools"] = [
+                    t for t in tools
+                    if t.get("function", {}).get("name") in pruned_names or t.get("name") in pruned_names
+                ]
+            elif tools and pipe.config.enable_policy_guard:
+                kwargs["tools"] = pipe.guard.filter_allowed_tools(tools)
+            return kwargs
+
         if inspect.iscoroutinefunction(orig_resp_create):
             @functools.wraps(orig_resp_create)
             async def wrapped_resp_create(*args, **kwargs):
                 session_id = kwargs.pop("zerostack_session_id", "default_openai_responses_session")
+                top_k = kwargs.pop("zerostack_top_k", None)
                 strict = not bool(kwargs.pop("zerostack_allow_unrecognized_content", False))
+                want_stream = bool(kwargs.get("stream"))
                 with pipe.session(session_id) as sess:
-                    if kwargs.get("instructions") is not None:
-                        kwargs["instructions"], _, _ = _mask_content(sess, kwargs["instructions"], strict=strict)
-                    if kwargs.get("input") is not None:
-                        kwargs["input"], _, _ = _mask_content(sess, kwargs["input"], strict=strict)
+                    kwargs = _prep_resp(sess, kwargs, strict, top_k)
+                    if want_stream:
+                        sess._keep_vault_alive = True
                     resp = await orig_resp_create(*args, **kwargs)
+                    if want_stream and hasattr(resp, "__aiter__"):
+                        return _wrap_async_stream_unmask(sess, resp)
                     return _unmask_payload(sess, resp)
         else:
             @functools.wraps(orig_resp_create)
             def wrapped_resp_create(*args, **kwargs):
                 session_id = kwargs.pop("zerostack_session_id", "default_openai_responses_session")
+                top_k = kwargs.pop("zerostack_top_k", None)
                 strict = not bool(kwargs.pop("zerostack_allow_unrecognized_content", False))
+                want_stream = bool(kwargs.get("stream"))
                 with pipe.session(session_id) as sess:
-                    if kwargs.get("instructions") is not None:
-                        kwargs["instructions"], _, _ = _mask_content(sess, kwargs["instructions"], strict=strict)
-                    if kwargs.get("input") is not None:
-                        kwargs["input"], _, _ = _mask_content(sess, kwargs["input"], strict=strict)
+                    kwargs = _prep_resp(sess, kwargs, strict, top_k)
+                    if want_stream:
+                        sess._keep_vault_alive = True
                     resp = orig_resp_create(*args, **kwargs)
+                    if want_stream and hasattr(resp, "__iter__") and not isinstance(resp, dict):
+                        return _wrap_sync_stream_unmask(sess, resp)
                     return _unmask_payload(sess, resp)
         responses_obj.create = wrapped_resp_create
 
