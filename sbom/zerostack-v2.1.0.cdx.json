@@ -1233,7 +1233,7 @@
         "value": "0"
       }
     ],
-    "timestamp": "2026-12-28T15:54:00Z",
+    "timestamp": "2026-12-28T20:36:41Z",
     "tools": [
       {
         "name": "zerostack-generate-sbom",
@@ -1242,7 +1242,7 @@
       }
     ]
   },
-  "serialNumber": "urn:uuid:7d381102-0606-4c0b-93b9-ea700e3280ee",
+  "serialNumber": "urn:uuid:c2bf76ca-4f25-43bd-84e9-34ab766e5dc9",
   "specVersion": "1.5",
   "version": 1
 }
