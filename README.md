@@ -103,7 +103,7 @@ Common 2-package pairings: **`ZeroLeak` + `ZeroGuard`** (masked prompts + surrog
 ## 🏛️ Core Architectural Invariants
 
 - **Zero 3rd-Party Dependencies**: All six Python cores rely strictly on the Python standard library (`sqlite3`, `json`, `hashlib`, `urllib`, `dataclasses`, `time`, `pathlib`, `uuid`, `ast`, `re`, `bisect`, `shlex`, `fnmatch`).
-- **6-Engine Orchestration Overhead Budget (< 5.0 ms Tier 1 In-Process SLA)**: Measured `0.724 ms p50` / `0.948 ms p95` / `2.465 ms p99` in-process across `AgentTrace` + `ZeroLoop` + `ZeroLeak` + `ZeroGuard` + `HyperGate` + `ZeroMCP` (note: live loopback HTTP gateway roundtrips measure `8.97 ms p50` Linux T4 / `18.09 ms p50` darwin; see Tier 4 table below).
+- **6-Engine Orchestration Overhead Budget (< 5.0 ms Tier 1 In-Process SLA)**: Measured `0.920 ms p50` / `1.296 ms p95` / `2.916 ms p99` in-process across `AgentTrace` + `ZeroLoop` + `ZeroLeak` + `ZeroGuard` + `HyperGate` + `ZeroMCP` (note: live loopback HTTP gateway roundtrips measure `9.47 ms p50` Linux T4 / `16.97 ms p50` darwin; see Tier 4 table below).
 - **Zero Data Leakage & Surrogate Egress Defense**: Sensitive credentials never touch disk WAL logs, and `ZeroGuard` prevents masked surrogates (`[SSN_1]`) from leaving via external egress tools.
 - **Deterministic Crash Recovery & Auditability**: `ZeroLoop` recovers mid-loop process kills without duplicate side-effects while `ZeroGuard` maintains a tamper-evident SHA-256 policy audit chain.
 - **3-Tier Concurrency & Storage Architecture**: Tier 1 async WAL + `?mode=ro` + PID/hex sharding (`ZEROSTACK_SHARD_BY_PID=1`), Tier 2 Litestream/LiteFS/DuckDB, Tier 3 PEP-249 Postgres adapters.
@@ -152,24 +152,24 @@ ZeroStack/
 
 ## 📊 Measured `v2.1.0` Performance Benchmarks (`p50 / p90 / p95 / p99`)
 
-### 1. Local `darwin arm64` (Python `3.12.2`, 12 CPUs, `git_sha=66492f6`, `git_dirty=false`) — 4-Tier SLA Suite ([`V2_SLA_BENCHMARK_REPORT.md`](benchmarks/V2_SLA_BENCHMARK_REPORT.md))
+### 1. Local `darwin arm64` (Python `3.12.2`, 12 CPUs, `git_sha=7dfffb9`, `git_dirty=false`) — 4-Tier SLA Suite ([`V2_SLA_BENCHMARK_REPORT.md`](benchmarks/V2_SLA_BENCHMARK_REPORT.md))
 
 | Tier / Operation | Category | N | p50 | p90 | p95 | p99 | Throughput / Status |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :---: |
-| **Tier 1: Composite 6-Engine Turn (500 tools)** | In-process + WAL | 400 | **0.495 ms** | **0.546 ms** | **0.572 ms** | **1.349 ms** | **PASS** (`< 5.0 ms` SLA) |
-| **Full `zerostack-check` Composite (1,000 iters)** | 6-Engine Suite | 1000 | **0.726 ms** | — | **0.925 ms** | **2.375 ms** | **PASS** (`< 5.0 ms` SLA) |
-| `validate_readonly_sql` | Local (RAM) | 1000 | **0.0144 ms** | **0.0153 ms** | **0.0162 ms** | **0.0194 ms** | **PASS** |
-| `KillswitchClient.check` | Local (RAM) | 1000 | **0.0015 ms** | **0.0015 ms** | **0.0016 ms** | **0.0017 ms** | **PASS** |
-| `verify_webhook_signature` | Local (RAM) | 1000 | **0.0028 ms** | **0.0030 ms** | **0.0030 ms** | **0.0036 ms** | **PASS** |
-| `ThreeRepMasker.mask` | Local (RAM) | 1000 | **0.0668 ms** | **0.0706 ms** | **0.0738 ms** | **0.0810 ms** | **PASS** |
-| `BudgetLedgerV2` (3 `FULL` fsync TX) | Disk (SQLite) | 100 | **14.915 ms** | **16.087 ms** | **16.989 ms** | **17.900 ms** | **PASS** |
-| `AuditOutboxV2.append_in_tx` (1 `FULL` fsync TX) | Disk (SQLite) | 100 | **5.164 ms** | **6.137 ms** | **6.153 ms** | **6.255 ms** | **PASS** |
-| Tier 3: Local Enforcement (`32w`) | Saturated RAM | 4096 | **0.0216 ms** | **0.3224 ms** | **0.3403 ms** | **0.3546 ms** | **48,511.2 ops/s** (`0` err) |
-| Tier 3: SQLite WAL Budget (`8w`, coord) | Disk (`FULL`) | 256 | **15.136 ms** | **243.855 ms** | **352.983 ms** | **726.012 ms** | **69.8 ops/s** (`0` err) |
-| Tier 4: Live HTTP `POST /v1/chat/completions` | Loopback Auth+Mask+Budget | 120 | **18.090 ms** | **23.267 ms** | **24.012 ms** | **25.843 ms** | **PASS** (`0` err) |
-| Tier 4: Chunked SSE TTFT (1st chunk) | Loopback Streaming | 120 | **21.608 ms** | **22.893 ms** | **23.260 ms** | **24.907 ms** | **PASS** (`0` err) |
-| Tier 4: Concurrent HTTP (`32w`) | Burst Loopback | 320 | **584.880 ms** | — | **850.239 ms** | **985.137 ms** | **52.9 req/s** (`320/320`) |
-| Tier 4: Concurrent SSE (`32w`) | Burst Streaming | 160 | **620.743 ms** | — | **836.641 ms** | **954.502 ms** | **50.5 streams/s** (`0` err) |
+| **Tier 1: Composite 6-Engine Turn (500 tools)** | In-process + WAL | 400 | **0.543 ms** | **0.684 ms** | **0.763 ms** | **1.485 ms** | **PASS** (`< 5.0 ms` SLA) |
+| **Full `zerostack-check` Composite (1,000 iters)** | 6-Engine Suite | 1000 | **0.920 ms** | — | **1.296 ms** | **2.916 ms** | **PASS** (`< 5.0 ms` SLA) |
+| `validate_readonly_sql` | Local (RAM) | 1000 | **0.0149 ms** | **0.0160 ms** | **0.0187 ms** | **0.0282 ms** | **PASS** |
+| `KillswitchClient.check` | Local (RAM) | 1000 | **0.0015 ms** | **0.0017 ms** | **0.0019 ms** | **0.0034 ms** | **PASS** |
+| `verify_webhook_signature` | Local (RAM) | 1000 | **0.0029 ms** | **0.0030 ms** | **0.0030 ms** | **0.0068 ms** | **PASS** |
+| `ThreeRepMasker.mask` | Local (RAM) | 1000 | **0.0715 ms** | **0.0828 ms** | **0.0914 ms** | **0.1508 ms** | **PASS** |
+| `BudgetLedgerV2` (3 `FULL` fsync TX) | Disk (SQLite) | 100 | **12.931 ms** | **14.974 ms** | **15.029 ms** | **15.944 ms** | **PASS** |
+| `AuditOutboxV2.append_in_tx` (1 `FULL` fsync TX) | Disk (SQLite) | 100 | **4.963 ms** | **5.144 ms** | **5.161 ms** | **6.124 ms** | **PASS** |
+| Tier 3: Local Enforcement (`32w`) | Saturated RAM | 4096 | **0.0155 ms** | **0.0164 ms** | **0.0185 ms** | **0.0292 ms** | **60,209.5 ops/s** (`0` err) |
+| Tier 3: SQLite WAL Budget (`8w`, coord) | Disk (`FULL`) | 256 | **72.725 ms** | **208.853 ms** | **289.008 ms** | **454.955 ms** | **74.5 ops/s** (`0` err) |
+| Tier 4: Live HTTP `POST /v1/chat/completions` | Loopback Auth+Mask+Budget | 120 | **16.968 ms** | **18.193 ms** | **18.715 ms** | **19.823 ms** | **PASS** (`0` err) |
+| Tier 4: Chunked SSE TTFT (1st chunk) | Loopback Streaming | 120 | **13.878 ms** | **18.247 ms** | **19.870 ms** | **29.545 ms** | **PASS** (`0` err) |
+| Tier 4: Concurrent HTTP (`32w`) | Burst Loopback | 320 | **417.897 ms** | — | **594.426 ms** | **663.963 ms** | **75.1 req/s** (`320/320`) |
+| Tier 4: Concurrent SSE (`32w`) | Burst Streaming | 160 | **462.409 ms** | — | **714.064 ms** | **912.539 ms** | **65.7 streams/s** (`0` err) |
 
 ### 2. Linux `x86_64` NVIDIA T4 + Real PostgreSQL (`Python 3.13.18`, 2 vCPUs) — ([`V2_SLA_POSTGRES_REPORT.md`](benchmarks/V2_SLA_POSTGRES_REPORT.md))
 

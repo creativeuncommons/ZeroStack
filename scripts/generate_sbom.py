@@ -37,12 +37,15 @@ def _resolve_crate_toml(repo: str, crate: str) -> Path:
 
 
 def _read_suite_version() -> str:
+    import re
     try:
-        import tomllib
-        data = tomllib.loads((SUITE_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-        return str(data["project"]["version"])
+        text = (SUITE_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        m = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
+        if m:
+            return m.group(1)
     except Exception:
-        return "2.1.0"
+        pass
+    return "2.1.0"
 
 
 _SUITE_VER = _read_suite_version()

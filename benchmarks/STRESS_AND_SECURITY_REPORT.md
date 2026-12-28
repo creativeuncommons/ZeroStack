@@ -15,12 +15,12 @@
 ## 2. Standalone Pillar Benchmarks & Exploit Scorecard
 | Pillar | Status | Blocked / Total | Known Boundaries | Vulnerability Fails | Report |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **ZeroMCP** | **PASS** | 17/17 | 0 | 0 | `0_Projects/ZeroMCP/benchmarks/STRESS_AND_SECURITY_REPORT.md` |
-| **HyperGate** | **PASS** | 12/13 | 1 | 0 | `0_Projects/HyperGate/benchmarks/STRESS_AND_SECURITY_REPORT.md` |
-| **ZeroLeak** | **PASS** | 14/15 | 1 | 0 | `0_Projects/ZeroLeak/benchmarks/STRESS_AND_SECURITY_REPORT.md` |
-| **ZeroLoop** | **PASS** | 10/10 | 0 | 0 | `0_Projects/ZeroLoop/benchmarks/STRESS_AND_SECURITY_REPORT.md` |
-| **AgentTrace** | **PASS** | 8/8 | 0 | 0 | `0_Projects/AgentTrace/benchmarks/STRESS_AND_SECURITY_REPORT.md` |
-| **ZeroGuard** | **PASS** | 20/21 | 1 | 0 | `0_Projects/ZeroGuard/benchmarks/STRESS_AND_SECURITY_REPORT.md` |
+| **ZeroMCP** | **PASS** | 17/17 | 0 | 0 | `packages/ZeroMCP/benchmarks/STRESS_AND_SECURITY_REPORT.md` |
+| **HyperGate** | **PASS** | 12/13 | 1 | 0 | `packages/HyperGate/benchmarks/STRESS_AND_SECURITY_REPORT.md` |
+| **ZeroLeak** | **PASS** | 14/15 | 1 | 0 | `packages/ZeroLeak/benchmarks/STRESS_AND_SECURITY_REPORT.md` |
+| **ZeroLoop** | **PASS** | 10/10 | 0 | 0 | `packages/ZeroLoop/benchmarks/STRESS_AND_SECURITY_REPORT.md` |
+| **AgentTrace** | **PASS** | 8/8 | 0 | 0 | `packages/AgentTrace/benchmarks/STRESS_AND_SECURITY_REPORT.md` |
+| **ZeroGuard** | **PASS** | 20/21 | 1 | 0 | `packages/ZeroGuard/benchmarks/STRESS_AND_SECURITY_REPORT.md` |
 
 ## 3. Cross-Pillar Middleware & Egress Security Matrix
 - **Summary:** `7` checks | `7` blocked | `0` failures
