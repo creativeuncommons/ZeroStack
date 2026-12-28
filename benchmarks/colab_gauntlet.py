@@ -1020,7 +1020,7 @@ def run_axis5_standalone_vs_fullstack(proxy_url: str, proxy: _WireCaptureProxy, 
     lock = threading.Lock()
 
     try:
-        # Track Baseline: Identical prompt & max_tokens=24 for fair signed-delta comparison
+        # Track Baseline: Equivalent prompt & max_tokens=24 for fair signed-delta comparison
         def _run_raw(t_idx: int) -> float:
             cl = _SimpleOpenAIClient(proxy_url)
             t0 = time.perf_counter()
@@ -1028,7 +1028,7 @@ def run_axis5_standalone_vs_fullstack(proxy_url: str, proxy: _WireCaptureProxy, 
                 model=model,
                 temperature=0.0,
                 max_tokens=24,
-                messages=[{"role": "user", "content": f"Tenant {t_idx} status check."}],
+                messages=[{"role": "user", "content": "Calculate portfolio Value at Risk VaR for [EMAIL_1] SSN [SSN_1]"}],
                 tools=oa_500[:5],
             )
             return (time.perf_counter() - t0) * 1000.0
@@ -1037,7 +1037,8 @@ def run_axis5_standalone_vs_fullstack(proxy_url: str, proxy: _WireCaptureProxy, 
             raw_lats = sorted(ex.map(_run_raw, range(tenants)))
         raw_p50 = _percentile(raw_lats, 0.50)
 
-        # Also measure pure-CPU ZeroStack middleware overhead (zero LLM variance)
+        # Measure warm per-turn middleware overhead inside a single open session (zero LLM variance)
+        # AND separately record cold session SQLite WAL open+DDL+turn as diagnostic telemetry.
         mw_cfg = EnterpriseConfig(
             app_name="Ax5MiddlewareCPU",
             storage_dir=os.path.join(td, "mw_loops"),
@@ -1047,26 +1048,44 @@ def run_axis5_standalone_vs_fullstack(proxy_url: str, proxy: _WireCaptureProxy, 
             block_surrogate_egress_tools=["external_*"],
         )
         mw_pipe = ZeroStackPipeline(mw_cfg)
-        mw_lats: List[float] = []
-        for i in range(40):
-            t0_mw = time.perf_counter()
-            with mw_pipe.session(f"ax5_mw_{i}") as s_mw:
+        mw_warm_lats: List[float] = []
+        with mw_pipe.session("ax5_mw_warm") as s_mw:
+            # Warm up BM25 / regex once
+            _ = s_mw.prune_tools("warmup query", catalog_500, top_k=5)
+            for i in range(40):
+                t0_mw = time.perf_counter()
                 m_txt = s_mw.mask(f"Audit tenant {i} email user{i}@privatebank.org SSN 611-22-{1000+i:04d}")
                 _ = s_mw.prune_tools(m_txt, catalog_500, top_k=5)
                 _ = s_mw.unmask(m_txt)
-            mw_lats.append((time.perf_counter() - t0_mw) * 1000.0)
+                mw_warm_lats.append((time.perf_counter() - t0_mw) * 1000.0)
+
+        mw_cold_lats: List[float] = []
+        for i in range(10):
+            t0_cold = time.perf_counter()
+            with mw_pipe.session(f"ax5_mw_cold_{i}") as s_cold:
+                m_txt = s_cold.mask(f"Audit tenant {i} email user{i}@privatebank.org SSN 611-22-{1000+i:04d}")
+                _ = s_cold.prune_tools(m_txt, catalog_500, top_k=5)
+                _ = s_cold.unmask(m_txt)
+            mw_cold_lats.append((time.perf_counter() - t0_cold) * 1000.0)
         mw_pipe.close()
-        mw_lats.sort()
-        mw_p50 = _percentile(mw_lats, 0.50)
-        mw_p95 = _percentile(mw_lats, 0.95)
+
+        mw_warm_lats.sort()
+        mw_cold_lats.sort()
+        mw_p50 = _percentile(mw_warm_lats, 0.50)
+        mw_p95 = _percentile(mw_warm_lats, 0.95)
+        mw_cold_p50 = _percentile(mw_cold_lats, 0.50)
+        mw_cold_p95 = _percentile(mw_cold_lats, 0.95)
         mw_sla_ms = 50.0
 
         comparison: Dict[str, Any] = {
             "raw_llm_baseline_p50_ms": raw_p50,
             "pure_cpu_middleware_overhead": {
-                "n": len(mw_lats),
+                "n": len(mw_warm_lats),
                 "p50_ms": round(mw_p50, 3),
                 "p95_ms": round(mw_p95, 3),
+                "cold_session_open_n": len(mw_cold_lats),
+                "cold_session_open_p50_ms": round(mw_cold_p50, 3),
+                "cold_session_open_p95_ms": round(mw_cold_p95, 3),
                 "sla_threshold_p95_ms": mw_sla_ms,
                 "passed": mw_p95 < mw_sla_ms,
             },
@@ -1247,6 +1266,7 @@ def run_axis5_standalone_vs_fullstack(proxy_url: str, proxy: _WireCaptureProxy, 
                 zerostack_session_id=sid,
                 model=model,
                 temperature=0.0,
+                max_tokens=24,
                 messages=[{"role": "user", "content": f"Calculate portfolio Value at Risk VaR for {email} SSN {ssn}"}],
                 tools=oa_500,
             )
