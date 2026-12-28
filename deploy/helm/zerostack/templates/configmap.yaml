@@ -33,3 +33,11 @@ data:
           {{- else }}
           exporters: [debug]
           {{- end }}
+        logs:
+          receivers: [otlp]
+          processors: [memory_limiter]
+          {{- if .Values.otelSidecar.externalOtlpEndpoint }}
+          exporters: [otlphttp]
+          {{- else }}
+          exporters: [debug]
+          {{- end }}

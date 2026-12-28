@@ -90,9 +90,14 @@ Pair `EgressPolicy` client-side DNS pinning with network-layer VPC default-deny 
       "allowed_cidrs": ["${AZURE_PRIVATE_ENDPOINT_CIDR}"]
     },
     {
-      "allowed_hosts": ["${GCP_REGION}-aiplatform.googleapis.com"],
+      "allowed_hosts": ["${GCP_REGION}-aiplatform.googleapis.com", "oauth2.googleapis.com"],
       "allowed_ports": [443],
       "allowed_cidrs": ["${GCP_PSC_ENDPOINT_CIDR}"]
+    },
+    {
+      "allowed_hosts": ["login.microsoftonline.com", "${OKTA_DOMAIN}"],
+      "allowed_ports": [443],
+      "allowed_cidrs": ["${IDP_APPROVED_CIDR}"]
     }
   ]
 }

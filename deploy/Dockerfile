@@ -19,10 +19,10 @@ EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD ["python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/health', timeout=3).read()"]
 
-CMD ["python3", "-m", "zerostack.cli", "gateway", "serve", "--config-dir", "/etc/zerostack", "--bind-container", "--host", "0.0.0.0", "--port", "8787"]
+CMD ["python3", "-m", "zerostack.cli", "gateway", "serve", "--config-dir", "/etc/zerostack", "--bind-container", "--host", "0.0.0.0", "--port", "8787", "--budget-db", "/var/lib/zerostack/budget.db"]
 
 FROM base AS enterprise
 USER root
 COPY deploy/requirements-enterprise.txt /tmp/requirements-enterprise.txt
-RUN python3 -m pip install --no-cache-dir -r /tmp/requirements-enterprise.txt && rm -f /tmp/requirements-enterprise.txt
+RUN python3 -m pip install --no-cache-dir --require-hashes -r /tmp/requirements-enterprise.txt && rm -f /tmp/requirements-enterprise.txt
 USER 10001:10001

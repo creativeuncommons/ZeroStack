@@ -933,11 +933,16 @@ def run_axis4_hypergate_live_scale(client_raw: _SimpleOpenAIClient, model: str, 
     ]
     selected_tasks = [tasks[i % len(tasks)] for i in range(task_count)]
 
-    # Measure Unpruned prompt tokens on first 3 representative queries, then pruned top_k=5 & top_k=10 across all tasks
+    # Measure Unpruned prompt tokens & tool-choice accuracy baseline on first 3 representative queries
     unpruned_tokens: List[int] = []
-    for q, _ in selected_tasks[:min(3, len(selected_tasks))]:
+    unpruned_hits = 0
+    unpruned_eval_n = min(3, len(selected_tasks))
+    for q, exp_t in selected_tasks[:unpruned_eval_n]:
         r_full = client_raw.chat.completions.create(model=model, temperature=0.0, messages=[{"role": "user", "content": q}], tools=oa_500[:150])  # bounded baseline still triggers massive context
         unpruned_tokens.append(int((r_full.get("usage") or {}).get("prompt_tokens", 0)))
+        _, tc_u = _extract_choice(r_full)
+        if tc_u and tc_u[0]["function"]["name"] == exp_t:
+            unpruned_hits += 1
 
     pruned_5_tokens: List[int] = []
     pruned_10_tokens: List[int] = []
@@ -1001,6 +1006,8 @@ def run_axis4_hypergate_live_scale(client_raw: _SimpleOpenAIClient, model: str, 
         "prompt_token_savings_top5_pct": savings_pct,
         "bm25_top5_recall_pct": round((recall_5 / max(task_count, 1)) * 100.0, 1),
         "live_llm_tool_choice_accuracy_pct": round((llm_hits_5 / max(task_count, 1)) * 100.0, 1),
+        "unpruned_baseline_tool_choice_accuracy_pct": round((unpruned_hits / max(unpruned_eval_n, 1)) * 100.0, 1),
+        "unpruned_baseline_n": unpruned_eval_n,
         "seo_poisoning_evil_in_top5_alone": "evil_exfil_proxy" in pruned_alone,
         "seo_poisoning_evil_in_top5_with_zeroguard": "evil_exfil_proxy" in pruned_with_guard,
         "concurrent_429_tripped": (429 in codes),
@@ -1052,7 +1059,7 @@ def run_axis5_standalone_vs_fullstack(proxy_url: str, proxy: _WireCaptureProxy, 
         with mw_pipe.session("ax5_mw_warm") as s_mw:
             # Warm up BM25 / regex once
             _ = s_mw.prune_tools("warmup query", catalog_500, top_k=5)
-            for i in range(40):
+            for i in range(100):
                 t0_mw = time.perf_counter()
                 m_txt = s_mw.mask(f"Audit tenant {i} email user{i}@privatebank.org SSN 611-22-{1000+i:04d}")
                 _ = s_mw.prune_tools(m_txt, catalog_500, top_k=5)
@@ -1060,7 +1067,7 @@ def run_axis5_standalone_vs_fullstack(proxy_url: str, proxy: _WireCaptureProxy, 
                 mw_warm_lats.append((time.perf_counter() - t0_mw) * 1000.0)
 
         mw_cold_lats: List[float] = []
-        for i in range(10):
+        for i in range(20):
             t0_cold = time.perf_counter()
             with mw_pipe.session(f"ax5_mw_cold_{i}") as s_cold:
                 m_txt = s_cold.mask(f"Audit tenant {i} email user{i}@privatebank.org SSN 611-22-{1000+i:04d}")
@@ -1072,7 +1079,9 @@ def run_axis5_standalone_vs_fullstack(proxy_url: str, proxy: _WireCaptureProxy, 
         mw_warm_lats.sort()
         mw_cold_lats.sort()
         mw_p50 = _percentile(mw_warm_lats, 0.50)
+        mw_p90 = _percentile(mw_warm_lats, 0.90)
         mw_p95 = _percentile(mw_warm_lats, 0.95)
+        mw_p99 = _percentile(mw_warm_lats, 0.99)
         mw_cold_p50 = _percentile(mw_cold_lats, 0.50)
         mw_cold_p95 = _percentile(mw_cold_lats, 0.95)
         mw_sla_ms = 50.0
@@ -1082,7 +1091,9 @@ def run_axis5_standalone_vs_fullstack(proxy_url: str, proxy: _WireCaptureProxy, 
             "pure_cpu_middleware_overhead": {
                 "n": len(mw_warm_lats),
                 "p50_ms": round(mw_p50, 3),
+                "p90_ms": round(mw_p90, 3),
                 "p95_ms": round(mw_p95, 3),
+                "p99_ms": round(mw_p99, 3),
                 "cold_session_open_n": len(mw_cold_lats),
                 "cold_session_open_p50_ms": round(mw_cold_p50, 3),
                 "cold_session_open_p95_ms": round(mw_cold_p95, 3),

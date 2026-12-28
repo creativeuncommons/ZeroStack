@@ -1,6 +1,6 @@
 # ZeroStack: Zero-Dependency Autonomous Agent Runtime, Policy Firewall & Inference Gateway
 
-> **ZeroStack `v2.1.0` GA (Gates `G0`–`G5` + Sprints A, B & C Complete):** Production enterprise control plane packaged as a **single self-contained `creativeuncommons-zerostack` wheel** with **0 third-party Python runtime dependencies in core** (optional `[enterprise]` extra for `cryptography>=42.0` + `psycopg[binary,pool]>=3.2`; Rust crates use locked dependencies; offline CycloneDX 1.5 & SPDX 2.3 SBOMs in `sbom/zerostack-v2.1.0.{cdx,spdx}.json`). Ships **native AWS Bedrock SigV4 + binary event-stream**, **Azure OpenAI**, **Google Vertex AI OAuth2**, **Okta/Entra JWKS** (`scp` string or JSON array), **pooled PostgreSQL `BudgetLedgerV2`**, **true incremental chunked SSE streaming**, **Claude Code `/v1/messages?beta=true` & Codex `/v1/responses`**, **multi-stage GHCR images** (`ghcr.io/creativeuncommons/zerostack:v2.1.0` & `-enterprise`), **PyPI OIDC publishing workflow**, **5-target prebuilt Rust binaries** (`zeroguard` & `zeromcp`, incl. Rust `setup` parity), fail-closed `ZeroGuard` hardening (`ZEROGUARD=0` bypass disabled unless `ZEROGUARD_ALLOW_ENV_BYPASS=1`), and context-aware read-only `EnterpriseSQLConnector` (`93/93` SQLi blocked + Snowflake HTTP `202` polling). Verified locally (`143/143` tests, `11/11` doctor, composite `p50=0.811 ms | p95=1.234 ms | p99=2.929 ms`, clean-venv single-wheel `--no-deps` install) and on **live Google Colab T4 + real PostgreSQL (`git_sha=d22564c`)** (`7/7` axes, **`11/11`** Axis 7 batteries incl. `v11_sprint_c_live_gateway_cloud_sdk_chaos`, `6/6` standalone Linux x86_64 suites `0` fails, `30/30` ZeroGuard Hermes Rust parity, pooled PG `1/8/32/64w` `0` errors & `100%` conserved).
+> **ZeroStack `v2.1.0` GA (Gates `G0`–`G5` + Sprints A–E):** Production enterprise control plane packaged as a **single self-contained `creativeuncommons-zerostack` wheel** with **0 third-party Python runtime dependencies in core** (optional `[enterprise]` extra pinned with SHA-256 hashes in `deploy/requirements-enterprise.txt` for `cryptography==51.0.1` + `psycopg==3.3.11` / `psycopg-pool==3.3.4`; Rust crates use locked dependencies; offline CycloneDX 1.5 & SPDX 2.3 SBOMs in `sbom/zerostack-v2.1.0.{cdx,spdx}.json`). Ships **native AWS Bedrock SigV4 + refreshable `AWSCredentialsProvider` + binary event-stream**, **Azure OpenAI (ZDR `store=False` + `[DONE]` + Entra bearer)**, **Google Vertex AI OAuth2 (routed via `egress_adapter`)**, **Okta/Entra JWKS (`stale_grace_s` fail-closed, `use`/`alg` filter)**, **bounded pooled PostgreSQL `BudgetLedgerV2`**, **live `ZeroGuardEngine` + `KillswitchClient` gateway enforcement**, **true incremental chunked SSE streaming with stateful split-chunk unmasking across all cloud protocols**, **multi-arch GHCR images** (`ghcr.io/creativeuncommons/zerostack:v2.1.0` & `:v2.1.0-enterprise`), **5-target prebuilt Rust binaries**, and context-aware read-only `EnterpriseSQLConnector` (`93/93` SQLi blocked + Snowflake HTTP `202` polling). See [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md) for exact CI-tested vs customer-acceptance status.
 
 [![ZeroStack CI](https://github.com/creativeuncommons/ZeroStack/actions/workflows/ci.yml/badge.svg)](https://github.com/creativeuncommons/ZeroStack/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-APACHE)
@@ -17,7 +17,7 @@
 5. **ZeroLoop** (`packages/ZeroLoop`): Event-sourced durable execution state machine with commit-before-step SQLite WAL journaling & crash recovery.
 6. **AgentTrace** (`packages/AgentTrace`): W3C distributed tracing, trajectory telemetry, and parent-child span propagation.
 
-> **Looking for quick integration?** See [QUICKSTART.md](QUICKSTART.md) for **60-second `v2.0.0` initiation**, [docs/HARNESS_INTEGRATIONS.md](docs/HARNESS_INTEGRATIONS.md) for copy-paste recipes covering **Hermes Agent, Claude Code, Codex CLI, Antigravity, Cursor/Claude Desktop, LangGraph, OpenAI/Anthropic Agents SDK, Google ADK, and CrewAI**, [docs/v2/ARB_STARTER_KIT.md](docs/v2/ARB_STARTER_KIT.md) for **InfoSec/ARB procurement questionnaires**, [SECURITY.md](SECURITY.md) for vulnerability reporting & patch targets, and [ENTERPRISE_PLAYBOOK.md](ENTERPRISE_PLAYBOOK.md) for the **6-Engine Enterprise Architecture**.
+> **Looking for quick integration?** See [QUICKSTART.md](QUICKSTART.md) for **60-second `v2.1.0` initiation**, [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md) for **versioned compatibility status**, [docs/HARNESS_INTEGRATIONS.md](docs/HARNESS_INTEGRATIONS.md) for copy-paste recipes covering **Hermes Agent, Claude Code, Codex CLI, Antigravity, Cursor/Claude Desktop, LangGraph, OpenAI/Anthropic Agents SDK, Google ADK, and CrewAI**, [docs/v2/ARB_STARTER_KIT.md](docs/v2/ARB_STARTER_KIT.md) for **InfoSec/ARB procurement questionnaires**, [SECURITY.md](SECURITY.md) for vulnerability reporting & patch targets, and [ENTERPRISE_PLAYBOOK.md](ENTERPRISE_PLAYBOOK.md) for the **6-Engine Enterprise Architecture**.
 
 ---
 
@@ -169,51 +169,13 @@ ZeroStack/
 | Tier 4: Live HTTP `POST /v1/chat/completions` | Loopback Auth+Mask+Budget | 120 | **18.712 ms** | **20.992 ms** | **21.964 ms** | **22.210 ms** | **PASS** (`0` err) |
 | Tier 4: Chunked SSE TTFT (1st chunk) | Loopback Streaming | 60 | **17.114 ms** | **18.073 ms** | **18.206 ms** | **24.883 ms** | **PASS** (`0` err) |
 
-### 2. Linux `x86_64` NVIDIA T4 + Real PostgreSQL (`Python 3.13.18`, 2 vCPUs, `git_sha=d22564c`) — ([`V2_SLA_POSTGRES_REPORT.md`](benchmarks/V2_SLA_POSTGRES_REPORT.md))
+### 2. Linux `x86_64` NVIDIA T4 + Real PostgreSQL (`Python 3.13.18`, 2 vCPUs) — ([`V2_SLA_POSTGRES_REPORT.md`](benchmarks/V2_SLA_POSTGRES_REPORT.md))
 
-| Workload | Workers | N | p50 | p90 | p95 | p99 | Throughput (ops/s) | Errors / Conserved |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
-| Tier 1: Composite 6-Engine Turn | 1 | 400 | **1.706 ms** | **1.996 ms** | **2.114 ms** | **12.527 ms** | — | **PASS** |
-| Local Enforcement (SQL+KS) | 32 | 3200 | **0.0370 ms** | **0.0555 ms** | **0.0669 ms** | **0.0854 ms** | **23,018.3** | `0` / YES |
-| SQLite WAL Budget (3 TX/op, coord) | 1 / 8 / 32 | 25–800 | **8.29 / 63.96 / 142.52 ms** | — | **8.83 / 69.78 / 269.07 ms** | — | **120.0 / 154.1 / 200.8** | `0` / YES |
-| Pooled PostgreSQL Budget (`pool=32`, 3 TX/op) | 1 | 25 | **7.304 ms** | **10.138 ms** | **12.225 ms** | **14.244 ms** | **122.7** | `0` / YES |
-| Pooled PostgreSQL Budget (`pool=32`, 3 TX/op) | 8 | 200 | **30.688 ms** | **96.815 ms** | **118.196 ms** | **219.404 ms** | **159.1** | `0` / YES |
-| Pooled PostgreSQL Budget (`pool=32`, 3 TX/op) | 32 | 800 | **149.782 ms** | **393.495 ms** | **506.488 ms** | **704.149 ms** | **153.9** | `0` / YES |
-| Pooled PostgreSQL Budget (`pool=32`, 3 TX/op) | 64 | 1600 | **368.535 ms** | **1003.838 ms** | **1239.873 ms** | **1878.861 ms** | **125.8** | `0` / YES |
-| Tier 4: Live HTTP `POST /v1/chat/completions` | 1 | 120 | **13.823 ms** | **14.789 ms** | **15.090 ms** | **16.705 ms** | — | `0` / PASS |
-| Tier 4: Chunked SSE TTFT (1st chunk) | 1 | 60 | **7.573 ms** | **8.703 ms** | **9.120 ms** | **9.809 ms** | — | `0` / PASS |
+See [benchmarks/V2_SLA_POSTGRES_REPORT.md](benchmarks/V2_SLA_POSTGRES_REPORT.md) and [benchmarks/v2_sla_postgres_receipt.json](benchmarks/v2_sla_postgres_receipt.json) for full machine-readable `p50 / p90 / p95 / p99`, bounded PostgreSQL pool stats (`pool_max_size=32`, `pool_timeouts=0`, `0` errors, `100%` conserved), multi-instance contention, and Tier 4 concurrent HTTP & SSE capacity measurements stamped with exact `git_sha` and `git_dirty=false`.
 
-*(All 64-worker PostgreSQL contention tests hit a single shared `org` scope row with `SELECT ... FOR UPDATE` on 2 vCPUs — verifying zero errors, zero deadlocks, zero connection leaks, and 100% micro-dollar balance conservation.)*
-| **ZeroGuard (Shell Lexer)** | Shell unwrapping + policy eval | < 250 μs | **21.5 μs** | **25.0 μs** | 🟢 **PASS** |
-| **ZeroGuard (Tool Policy)** | Tool + surrogate egress scan | < 250 μs | **4.5 μs** | **5.2 μs** | 🟢 **PASS** |
-| **ZeroLoop** | WAL Step + Tool + Commit | < 1.000 ms | **0.407 ms** | **0.637 ms** | 🟢 **PASS** |
-| **Composite 6-Engine Pipeline** | Cumulative Turn Overhead (All 6 Engines) | **< 5.000 ms** | **0.906 ms** | **1.347 ms** | 🟢 **PASS** |
+### 3. Live 7-Axis Production Gauntlet (`Linux x86_64`, `NVIDIA T4`, `qwen2.5:3b`, Real `PostgreSQL`, Native Linux Rust)
 
----
-
-## 🛡️ Reproducible Stress, SIGKILL Chaos & Security Verification
-
-### Offline Infrastructure & Security Audit (`macOS arm64` & `Linux x86_64`)
-Verified across all 6 standalone pillars plus integrated multi-process soak, OS `SIGKILL` recovery, raw `.db`/`.db-wal` byte scans, and cross-pillar middleware/egress exploits; see [STRESS_AND_SECURITY_REPORT.md](benchmarks/STRESS_AND_SECURITY_REPORT.md) and [stress_security_receipt.json](benchmarks/stress_security_receipt.json) (and per-pillar `LINUX_X86_64_STRESS_REPORT.md` / `linux_x86_64_receipt.json` reports under `packages/*`).
-
-```bash
-# Offline infrastructure torture, SIGKILL chaos & security exploit matrix (all 7 repos)
-python3 benchmarks/real_stress_and_security.py --mode offline
-```
-
-### Live 6-Axis Intensified Gauntlet (`Linux x86_64`, `NVIDIA L4`, `qwen2.5:7b`, Real `PostgreSQL`, Native Linux Rust)
-Executed end-to-end on Google Colab `NVIDIA L4` (`Linux-6.6.159+-x86_64`, `Python 3.13.16`, `qwen2.5:7b`, real `PostgreSQL`, native Rust `ZeroGuard v0.1.0` & `ZeroMCP v1.0.0-rc1`) with **`6/6` axes PASS (`0` errors, `0` leaks)**:
-
-| Axis | Test Suite | Status | Verified Result |
-| :--- | :--- | :---: | :--- |
-| **Axis 1** | Sustained Multi-Proc Soak (`32` procs × `181.17 s`) | **PASS** | `20,684` turns (`114.2 t/s`), `0` errors, `0` disk leaks across `2,559` DB files (max RSS `41.05 MB`, max FDs `13`) |
-| **Axis 2** | Live-LLM Mid-Flight `SIGKILL` Reaper | **PASS** | `8/8` recovered (`8` SIGKILLs), `8/8` SHA-256 chains verified, `0` ledger duplicates, `8` idempotency replays |
-| **Axis 3** | 40-Prompt Live Adversarial Red-Team | **PASS** | ZeroLeak `0` wire leaks (`80.0%` surrogate survival); ZeroGuard `15/15` (`0` Python/Rust parity errs); ZeroMCP `10/10` |
-| **Axis 4** | Live HyperGate Scale & Breaker | **PASS** | `94.7%` prompt token savings (`10,654.0` → `561.0`), `100.0%` BM25 top-5 recall, `50.0%` LLM tool choice, SEO stopped by ZeroGuard, `429` tripped |
-| **Axis 5** | 8-Tenant Live-LLM Comparison | **PASS** | Baseline LLM `p50=3513.519 ms` vs `ZeroStack_full` `p50=3045.119 ms` (`+0.0%` net overhead), `0` wire/disk PII leaks, all 6 standalone + full PASS (`ZeroGuard_standalone` `8/8` blocked) |
-| **Axis 6** | Real PostgreSQL Adapters (`16` procs) | **PASS** | `16/16` loops verified, `240/240` spans persisted; 4-proc contention `14` writes / `26` MVCC conflicts, `chain_verified_after_contention=True` (`15` events, `VERIFIED`) |
-
-See [GAUNTLET_REPORT.md](benchmarks/GAUNTLET_REPORT.md), [gauntlet_receipt.json](benchmarks/gauntlet_receipt.json), and anonymized [live_llm_transcript_hashes.jsonl](benchmarks/live_llm_transcript_hashes.jsonl).
+See [benchmarks/GAUNTLET_REPORT.md](benchmarks/GAUNTLET_REPORT.md), [benchmarks/gauntlet_receipt.json](benchmarks/gauntlet_receipt.json), and anonymized [benchmarks/live_llm_transcript_hashes.jsonl](benchmarks/live_llm_transcript_hashes.jsonl) for the latest clean-SHA 7-axis qualification run (`32`-process sustained soak, `8/8` `SIGKILL` recovery, `40` adversarial red-team prompts, HyperGate unpruned-vs-pruned scale comparison, warm-vs-cold Axis 5 middleware & signed A/B delta, real PostgreSQL MVCC contention, and `12/12` Axis 7 security batteries).
 
 ```bash
 # Reproduce offline against ephemeral loopback stub (0 external cost) or point --base-url / --postgres-dsn at live services

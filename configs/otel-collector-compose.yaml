@@ -1,0 +1,36 @@
+# ZeroStack v2.1.0 Docker Compose OTel Collector config (local-safe default).
+# To forward OTLP telemetry to an external SIEM / observability backend:
+#   1. Attach `zerostack-egress` network to `otel-collector` in deploy/docker-compose.yml.
+#   2. Replace `debug` with `otlphttp` in `service.pipelines.*.exporters` and set endpoint.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: "0.0.0.0:4318"
+        include_metadata: false
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+    spike_limit_mib: 64
+  batch:
+    timeout: 2s
+    send_batch_size: 256
+
+exporters:
+  debug:
+    verbosity: basic
+  # otlphttp:
+  #   endpoint: "https://otlp.your-siem.internal:4318"
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [debug]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [debug]

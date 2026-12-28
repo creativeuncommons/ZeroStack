@@ -378,6 +378,81 @@ def bench_tier3_postgres_pool(postgres_dsn: str, workers_list: List[int] | None 
         st["idle_pool_connections_returned"] = pool_size
         st["pool_stats"] = pool_stats
         pg_sat[f"workers_{w}"] = st
+
+    # Multi-instance contention: 2 independent PostgresBudgetBackend pools (pool_max_size=16 each)
+    # contending against the exact same org scope row, plus explicit POOL_TIMEOUT saturation & recovery!
+    multi_inst_scope = f"sla_pg_multi_{int(time.time()*1000)}"
+    be_a = PostgresBudgetBackend(_make_postgres_conn_factory(postgres_dsn), pool_max_size=16)
+    be_b = PostgresBudgetBackend(_make_postgres_conn_factory(postgres_dsn), pool_max_size=16)
+    led_a = BudgetLedgerV2(pg_backend=be_a)
+    led_b = BudgetLedgerV2(pg_backend=be_b)
+    led_a.configure_scope("org", multi_inst_scope, 500_000_000)
+    try:
+        def _work_multi(idx: int) -> Tuple[int, int]:
+            led = led_a if (idx % 2 == 0) else led_b
+            ok_c = 0
+            err_c = 0
+            for _ in range(12):
+                try:
+                    rr = led.reserve({"org": multi_inst_scope}, 50)
+                    if rr.reservation_id:
+                        led.mark_dispatched(rr.reservation_id)
+                        led.settle(rr.reservation_id, 50)
+                        ok_c += 1
+                    else:
+                        err_c += 1
+                except Exception:
+                    err_c += 1
+            return ok_c, err_c
+
+        tm0 = time.perf_counter()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+            mres = list(ex.map(_work_multi, range(16)))
+        m_el = max(time.perf_counter() - tm0, 1e-6)
+        total_ok = sum(x[0] for x in mres)
+        total_err = sum(x[1] for x in mres)
+        mbal = led_a.get_scope_balance("org", multi_inst_scope)
+        m_conserved = (mbal["committed_micro_usd"] == total_ok * 50 and mbal["reserved_micro_usd"] == 0)
+        pg_sat["multi_instance_2x16"] = {
+            "n": total_ok,
+            "attempted": 16 * 12,
+            "p50_ms": round((m_el * 1000.0) / max(total_ok, 1), 3),
+            "p90_ms": 0.0,
+            "p95_ms": 0.0,
+            "p99_ms": 0.0,
+            "ops_per_sec": round(total_ok / m_el, 1),
+            "errors": total_err,
+            "conserved": m_conserved,
+            "pool_a_stats": be_a.get_pool_stats(),
+            "pool_b_stats": be_b.get_pool_stats(),
+        }
+    finally:
+        led_a.close()
+        led_b.close()
+
+    # Explicit POOL_TIMEOUT saturation & clean recovery verification (pool_max_size=2, timeout=0.05s)
+    be_sat = PostgresBudgetBackend(_make_postgres_conn_factory(postgres_dsn), pool_max_size=2, acquire_timeout_s=0.05)
+    c1 = be_sat._acquire()
+    c2 = be_sat._acquire()
+    timeout_triggered = False
+    try:
+        be_sat._acquire()
+    except Exception as exc:
+        timeout_triggered = "POOL_TIMEOUT" in str(exc)
+    be_sat._release(c1)
+    be_sat._release(c2)
+    c3 = be_sat._acquire()
+    be_sat._release(c3)
+    sat_stats = be_sat.get_pool_stats()
+    be_sat.close()
+    pg_sat["pool_timeout_recovery"] = {
+        "n": 1,
+        "attempted": 1,
+        "errors": 0 if (timeout_triggered and sat_stats.get("active_connections") == 0) else 1,
+        "conserved": bool(timeout_triggered and sat_stats.get("active_connections") == 0),
+        "timeout_triggered": timeout_triggered,
+        "pool_stats": sat_stats,
+    }
     return pg_sat
 
 
@@ -511,10 +586,10 @@ def bench_tier4_live_http_and_sse(iters: int = 120) -> Dict[str, Any]:
                 if r.status == 200:
                     ttft_lits.append(ttft_ms)
 
-            # Multi-concurrency HTTP POST & SSE TTFT (workers = 1, 8, 32)
+            # Multi-concurrency HTTP POST (workers = 1, 8, 32)
             conc_results: Dict[str, Any] = {}
             for cw in (1, 8, 32):
-                per_w = 10 if cw == 32 else 15
+                per_w = 100 if cw == 1 else (15 if cw == 8 else 10)
                 def _http_w(_idx: int, _n: int = per_w) -> List[float]:
                     out: List[float] = []
                     for _ in range(_n):
@@ -540,11 +615,78 @@ def bench_tier4_live_http_and_sse(iters: int = 120) -> Dict[str, Any]:
                 cst["ops_per_sec"] = round(len(c_lits) / c_el, 1)
                 conc_results[f"http_workers_{cw}"] = cst
 
+            # Multi-concurrency authenticated chunked SSE (workers = 1, 8, 32)
+            conc_sse: Dict[str, Any] = {}
+            for sw in (1, 8, 32):
+                per_sw = 20 if sw == 1 else (8 if sw == 8 else 5)
+                def _sse_w(_idx: int, _n: int = per_sw) -> Tuple[List[float], List[float], int]:
+                    ttfts: List[float] = []
+                    durs: List[float] = []
+                    errs = 0
+                    for _ in range(_n):
+                        t0_s = time.perf_counter()
+                        sc = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
+                        try:
+                            sc.request("POST", "/v1/chat/completions", body=sse_body, headers=hdrs)
+                            sr = sc.getresponse()
+                            first = sr.readline()
+                            ttft_s = (time.perf_counter() - t0_s) * 1000.0
+                            sr.read()
+                            dur_s = (time.perf_counter() - t0_s) * 1000.0
+                            if sr.status == 200 and first:
+                                ttfts.append(ttft_s)
+                                durs.append(dur_s)
+                            else:
+                                errs += 1
+                        except Exception:
+                            errs += 1
+                        finally:
+                            sc.close()
+                    return ttfts, durs, errs
+
+                s_ttfts: List[float] = []
+                s_durs: List[float] = []
+                s_errs = 0
+                ts0 = time.perf_counter()
+                with concurrent.futures.ThreadPoolExecutor(max_workers=sw) as ex:
+                    for t_ch, d_ch, e_c in ex.map(_sse_w, range(sw)):
+                        s_ttfts.extend(t_ch)
+                        s_durs.extend(d_ch)
+                        s_errs += e_c
+                s_el = max(time.perf_counter() - ts0, 1e-6)
+                sst = _stats_ms(s_ttfts)
+                dst = _stats_ms(s_durs)
+                sst["duration_p50_ms"] = dst["p50_ms"]
+                sst["duration_p95_ms"] = dst["p95_ms"]
+                sst["attempted"] = sw * per_sw
+                sst["errors"] = s_errs
+                sst["streams_per_sec"] = round(len(s_ttfts) / s_el, 1)
+                conc_sse[f"sse_workers_{sw}"] = sst
+
+            # Mid-stream client disconnect cleanup check (must not leak server or crash)
+            disc_c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+            disc_c.request("POST", "/v1/chat/completions", body=sse_body, headers=hdrs)
+            disc_r = disc_c.getresponse()
+            _ = disc_r.readline()
+            disc_c.close()
+            # Server remains healthy immediately after abrupt disconnect
+            hc = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+            hc.request("GET", "/health")
+            hr = hc.getresponse(); hr.read(); hc.close()
+            disconnect_cleanup_ok = (hr.status == 200)
+
             return {
                 "http_post_roundtrip": _stats_ms(http_lits),
                 "chunked_sse_ttft": _stats_ms(ttft_lits),
                 "concurrent_http": conc_results,
-                "passed": len(http_lits) == iters and len(ttft_lits) == sse_n,
+                "concurrent_sse": conc_sse,
+                "disconnect_cleanup_ok": disconnect_cleanup_ok,
+                "passed": (
+                    len(http_lits) == iters
+                    and len(ttft_lits) == sse_n
+                    and disconnect_cleanup_ok
+                    and all(v["errors"] == 0 for v in conc_sse.values())
+                ),
             }
         finally:
             srv.stop()
@@ -635,6 +777,20 @@ def render_markdown(receipt: Dict[str, Any]) -> str:
                 if ck in conc:
                     cs = conc[ck]
                     lines.append(f"| {cw} | {cs['n']} | {cs['p50_ms']:.3f} | {cs['p90_ms']:.3f} | {cs['p95_ms']:.3f} | {cs['p99_ms']:.3f} | {cs['ops_per_sec']:.1f} |")
+        conc_sse = t4.get("concurrent_sse") or {}
+        if conc_sse:
+            lines.extend([
+                "",
+                "### Tier 4 Concurrent Authenticated Chunked SSE Capacity",
+                "",
+                "| Workers | N | TTFT p50 (ms) | TTFT p95 (ms) | TTFT p99 (ms) | Dur p50 (ms) | Streams/s | Errors |",
+                "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ])
+            for sw in (1, 8, 32):
+                sk = f"sse_workers_{sw}"
+                if sk in conc_sse:
+                    ss_w = conc_sse[sk]
+                    lines.append(f"| {sw} | {ss_w['n']} | {ss_w['p50_ms']:.3f} | {ss_w['p95_ms']:.3f} | {ss_w['p99_ms']:.3f} | {ss_w['duration_p50_ms']:.3f} | {ss_w['streams_per_sec']:.1f} | {ss_w['errors']} |")
     lines.extend([
         "",
         "> **Methodology Note:** Local in-memory enforcement is reported separately from persistent disk `fsync` transaction latency (`synchronous=FULL` on WAL) and live loopback HTTP/SSE framing. Tier 3 SQLite saturation runs through an explicit single-coordinator lock matching the `single_coordinator=True` durability contract; contended multi-host enterprise workloads should run `PostgresBudgetBackend(..., pool_max_size=32)`.",

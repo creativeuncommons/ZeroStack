@@ -5,7 +5,7 @@ Welcome to **ZeroStack `v2.1.0` GA**. Start effortlessly with the 60-second CLI 
 - **Single Self-Contained Wheel or GHCR Image:** Install `creativeuncommons-zerostack` (`0` third-party dependencies in core; optional `[enterprise]` extra for `cryptography` + `psycopg[binary,pool]`), or pull `ghcr.io/creativeuncommons/zerostack:v2.1.0`.
 - **Pick Just 1 or 2 Packages:** Every pillar (`ZeroMCP`, `HyperGate`, `ZeroLeak`, `ZeroLoop`, `AgentTrace`, `ZeroGuard`) works completely standalone — no full suite required.
 - **Track 1 (Non-Enterprise / Solo Developers):** Protect local coding agents (`Antigravity`, `Claude Code`, `Codex CLI`, `Hermes Agent`) and scripts using `ZeroGuard` + `ZeroLeak` with zero dependencies. See [docs/HARNESS_INTEGRATIONS.md](docs/HARNESS_INTEGRATIONS.md) for copy-paste recipes for all major commercial & open-source harnesses.
-- **Track 2 (Enterprise Platform Teams):** Run the full **6-engine turnkey stack** (`ZeroLeak` + `ZeroGuard` + `HyperGate` + `ZeroMCP` + `ZeroLoop` + `AgentTrace`) in < 1.5 ms p95 per turn. Start ARB/InfoSec reviews with [docs/v2/ARB_STARTER_KIT.md](docs/v2/ARB_STARTER_KIT.md) and [SECURITY.md](SECURITY.md).
+- **Track 2 (Enterprise Platform Teams):** Run the full **6-engine turnkey stack** (`ZeroLeak` + `ZeroGuard` + `HyperGate` + `ZeroMCP` + `ZeroLoop` + `AgentTrace`) with measured composite overhead well under the `< 5.0 ms` p95 SLA (`darwin arm64`: `0.765–1.589 ms p95`; Linux T4: `3.105 ms p95`; warm middleware w/ 500-tool BM25 prune: `21.9 ms p50 / 32.2 ms p95`). Start ARB/InfoSec reviews with [docs/v2/ARB_STARTER_KIT.md](docs/v2/ARB_STARTER_KIT.md), [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md), and [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -155,14 +155,16 @@ final_output = vault.unmask(mock_llm_response, trace_id=trace_id)
 from langchain_core.runnables import RunnableLambda
 from langchain.tools import tool
 from ecosystem_loader import zeroleak
+from zeroleak_v2 import ThreeRepMasker
 
-# Define a shared in-memory vault at module scope so invocation wrappers and tools share one session
+# Define a shared NFKC+Cf-hardened vault at module scope so invocation wrappers and tools share one session
 vault = zeroleak.ZeroLeak()
+masker = ThreeRepMasker(vault)
 
 def make_zeroleak_chain(model, trace_id: str):
-    """Wraps a LangChain runnable with true pre-wire masking and post-response restitution."""
+    """Wraps a LangChain runnable with true pre-wire NFKC+Cf masking and post-response restitution."""
     def _pre_mask(prompt_text: str) -> str:
-        return vault.mask(prompt_text, trace_id=trace_id)
+        return masker.mask(prompt_text, trace_id).redacted_transport
 
     def _post_unmask(response) -> str:
         content = getattr(response, "content", response)
@@ -180,7 +182,7 @@ def execute_bank_transfer(client_email: str, amount: float) -> str:
 
 ---
 
-## ⏱️ Track 3: `v2.0.0` GA Enterprise Controls (Multi-DB SQL, BudgetLedgerV2, Killswitch, AuditOutboxV2 & HITL)
+## ⏱️ Track 3: `v2.1.0` GA Enterprise Controls (Multi-DB SQL, BudgetLedgerV2, Killswitch, AuditOutboxV2 & HITL)
 
 ```python
 from zerostack import (
@@ -202,10 +204,10 @@ sql = EnterpriseSQLConnector(SQLiteReadOnlyAdapter("./data/ro.db", allowed_root=
 rows = sql.query("SELECT id, region FROM orders LIMIT 25")
 
 # 3. Hardened credential-free container launch args (Docker / gVisor)
-docker_args = AgentContainerProfile(image="zerostack/worker:2.0", runtime="runsc").build_docker_args()
+docker_args = AgentContainerProfile(image="ghcr.io/creativeuncommons/zerostack:v2.1.0-enterprise", runtime="runsc").build_docker_args()
 ```
 
-Run the 10-battery security, multi-DB & Sprint B gateway/SSE/setup gauntlet and 3-tier SLA benchmarks locally (`0 CU`):
+Run the 12-battery security, multi-DB & Sprint B–E gateway/SSE/setup gauntlet and 4-tier SLA benchmarks locally (`0 CU`):
 ```bash
 python3 benchmarks/v2_security_gauntlet.py --race-procs 16
 python3 benchmarks/v2_sla_benchmarks.py
@@ -327,13 +329,13 @@ python3 -m zerostack.cli guard check --policy-diff base_policy.json .zeroguard/p
 
 ---
 
-## 📜 Conformance & Auditing Checklist (`v2.0.0` GA)
+## 📜 Conformance & Auditing Checklist (`v2.1.0` GA)
 
 - [ ] Run `python3 -m zerostack.cli doctor --json` (`11/11` checks passed, AST-verified stdlib).
 - [ ] Run `python3 -m zerostack.cli init --level <0|1|2|3> --dir ./zerostack-config --json` (secret-free `0o600` scaffold + RFC 8785 manifest).
 - [ ] Run `python3 -m zerostack.cli arb-report --profile "<profile>" --config-dir ./zerostack-config --format markdown` (7-state evidence review).
 - [ ] Run `python3 -m zerostack.cli migrate inspect --db ./state/zerostack.db --json` (and `upgrade` / verified `rollback`).
 - [ ] Run `python3 -m zerostack.cli eval run --suite ./evals/golden.json` (RFC 8785 fixture integrity CI gate).
-- [ ] Run `./scripts/zerostack-check --audit` (`0` 3rd-party Python deps, Phases 1–8 green, 6-engine `p95 < 5.0 ms`) and `python3 scripts/generate_sbom.py --version 2.0.0` (offline CycloneDX 1.5 & SPDX 2.3 SBOMs).
+- [ ] Run `./scripts/zerostack-check --audit` (`0` 3rd-party Python deps, Phases 1–8 green, 6-engine `p95 < 5.0 ms`) and `python3 scripts/generate_sbom.py --version 2.1.0` (offline CycloneDX 1.5 & SPDX 2.3 SBOMs).
 - [ ] Run `python3 -m zerostack.cli guard lint .zeroguard/policy.json AGENTS.md --strict`.
 - [ ] Verify SQLite WAL state directory permissions (`chmod 700 ./state`).

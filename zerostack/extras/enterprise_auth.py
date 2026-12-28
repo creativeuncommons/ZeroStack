@@ -71,8 +71,12 @@ class JWKSExternalVerifier:
     def _index_jwks(self, jwks: Mapping[str, Any], now: float) -> None:
         indexed: Dict[str, Mapping[str, Any]] = {}
         for k in jwks.get("keys") or []:
-            if isinstance(k, Mapping) and k.get("kid"):
-                indexed[str(k["kid"])] = k
+            if not isinstance(k, Mapping) or not k.get("kid"):
+                continue
+            use = k.get("use")
+            if use is not None and str(use) != "sig":
+                continue
+            indexed[str(k["kid"])] = k
         if indexed:
             self._keys_by_kid = indexed
             self._fetched_at = now
@@ -107,6 +111,9 @@ class JWKSExternalVerifier:
                     # Stale-cache grace window during transient IdP outage
                     if not self._keys_by_kid or (now - self._fetched_at) > self._stale_grace_s:
                         return None
+            # Enforce stale_grace_s fail-closed on EVERY request, including during refresh_min_interval_s cooldown
+            if not self._keys_by_kid or (now - self._fetched_at) > self._stale_grace_s:
+                return None
             if kid:
                 return self._keys_by_kid.get(kid)
             return next(iter(self._keys_by_kid.values()), None) if len(self._keys_by_kid) == 1 else None
@@ -147,6 +154,9 @@ class JWKSExternalVerifier:
         kid = header.get("kid")
         jwk = self._get_jwk(str(kid) if kid else None)
         if jwk is None:
+            return False
+        jwk_alg = jwk.get("alg")
+        if jwk_alg is not None and str(jwk_alg) != alg:
             return False
         try:
             pub = self._jwk_to_public_key(jwk)

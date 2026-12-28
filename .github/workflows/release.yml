@@ -11,8 +11,12 @@ permissions:
 
 jobs:
   verify-gate:
-    name: Full Conformance, Rust Locked & Helm Gate
-    runs-on: ubuntu-latest
+    name: Full Conformance Gate (${{ matrix.os }} / py3.12)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,29 +26,60 @@ jobs:
         with:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
-      - uses: azure/setup-helm@v4
-        with:
-          version: v3.16.4
-      - name: Run full conformance & Sprint B/C/D test suites
+      - name: Run full conformance & Sprint B/C/D/E test suites
+        shell: bash
         run: |
-          python3 scripts/zerostack-check --audit
-          python3 -m unittest discover -s packages/ZeroGuard/tests -p 'test_zeroguard.py'
-          python3 -m unittest discover -s tests -p 'test_sprint_b_gateway_sse_and_setup.py'
-          python3 -m unittest discover -s tests -p 'test_sprint_c_release_ready.py'
-          python3 -m unittest discover -s tests -p 'test_sprint_d_closure.py'
+          PY=$(command -v python3 || command -v python)
+          $PY scripts/zerostack-check --audit
+          $PY -m unittest discover -s packages/ZeroGuard/tests -p 'test_zeroguard.py'
+          $PY -m unittest discover -s tests -p 'test_sprint_b_gateway_sse_and_setup.py'
+          $PY -m unittest discover -s tests -p 'test_sprint_c_release_ready.py'
+          $PY -m unittest discover -s tests -p 'test_sprint_d_closure.py'
+          $PY -m unittest discover -s tests -p 'test_sprint_e_production.py'
       - name: Locked Rust parity tests
+        shell: bash
         run: |
           cargo test --locked --manifest-path packages/ZeroGuard/zeroguard-rs/Cargo.toml
           cargo test --locked --manifest-path packages/ZeroMCP/zeromcp-rs/Cargo.toml
           cargo test --locked --manifest-path packages/ZeroLeak/zeroleak-rs/Cargo.toml
-      - name: Helm lint & template verification
+
+  verify-enterprise:
+    name: Release Enterprise PG + JWKS + Helm Gate
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: zerostack_rel
+          POSTGRES_PASSWORD: rel_pg_password_012345
+          POSTGRES_DB: zerostack_rel
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zerostack_rel -d zerostack_rel"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Install pinned enterprise deps (--require-hashes)
+        run: python3 -m pip install --no-cache-dir --require-hashes -r deploy/requirements-enterprise.txt
+      - name: Run 12-battery PG security gauntlet & Helm verification
+        env:
+          ZEROSTACK_POSTGRES_DSN: "postgresql://zerostack_rel:rel_pg_password_012345@127.0.0.1:5432/zerostack_rel"
         run: |
-          helm lint deploy/helm/zerostack
-          helm template zs-rel deploy/helm/zerostack \
-            --set gatewayConfig.openaiAccountId=acct-rel \
-            --set gatewayConfig.zdrAttestationRef=zdr-rel \
-            --set 'gatewayConfig.approvedProviderCidrs={10.0.0.0/8}' \
-            --set gatewayConfig.tenantId=tenant-rel | grep -q 'v2.1.0-enterprise'
+          python3 benchmarks/v2_security_gauntlet.py --postgres-dsn "$ZEROSTACK_POSTGRES_DSN" --race-procs 16
+          helm lint deploy/helm/zerostack --set gatewayConfig.verifiedAtMs=1767225600000 --set gatewayConfig.expiresAtMs=1830297600000
+          test -f sbom/zerostack-v2.1.0.cdx.json
+          test -f sbom/zerostack-v2.1.0.spdx.json
 
   build-python:
     name: Build & Smoke-Test Python Wheel & Sdist
@@ -77,7 +112,7 @@ jobs:
           path: dist/*
 
   build-rust:
-    name: Build ZeroGuard & ZeroMCP Binaries (${{ matrix.target }})
+    name: Build & Smoke ZeroGuard & ZeroMCP Binaries (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -87,22 +122,27 @@ jobs:
             target: x86_64-unknown-linux-gnu
             cross: ""
             ext: ""
+            native_smoke: true
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             cross: ""
             ext: ""
+            native_smoke: true
           - os: macos-latest
             target: aarch64-apple-darwin
             cross: ""
             ext: ""
+            native_smoke: true
           - os: macos-latest
             target: x86_64-apple-darwin
             cross: "x86_64-apple-darwin"
             ext: ""
+            native_smoke: false
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             cross: ""
             ext: ".exe"
+            native_smoke: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -110,7 +150,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.cross }}
-      - name: Build ZeroGuard & ZeroMCP release binaries
+      - name: Build & smoke-test ZeroGuard & ZeroMCP release binaries
         shell: bash
         run: |
           mkdir -p release-bin
@@ -123,56 +163,76 @@ jobs:
           cargo build --release --locked $TARGET_ARGS --manifest-path packages/ZeroGuard/zeroguard-rs/Cargo.toml
           cargo build --release --locked $TARGET_ARGS --manifest-path packages/ZeroMCP/zeromcp-rs/Cargo.toml
           cp "packages/ZeroGuard/zeroguard-rs/${OUT_SUB}/zeroguard${{ matrix.ext }}" "release-bin/zeroguard-${{ matrix.target }}${{ matrix.ext }}"
-          cp "packages/ZeroMCP/zeromcp-rs/${OUT_SUB}/zeromcp${{ matrix.ext }}" "release-bin/zeromcp-${{ matrix.target }}${{ matrix.ext }}"
+          cp "packages/ZeroMCP/zeromcp-rs/${OUT_SUB}/zeromcp-${{ matrix.target }}${{ matrix.ext }}" "release-bin/zeromcp-${{ matrix.target }}${{ matrix.ext }}"
+          if [ "${{ matrix.native_smoke }}" = "true" ]; then
+            ./release-bin/zeroguard-${{ matrix.target }}${{ matrix.ext }} version
+            ./release-bin/zeromcp-${{ matrix.target }}${{ matrix.ext }} --help >/dev/null
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: rust-bins-${{ matrix.target }}
           path: release-bin/*
 
   publish-ghcr:
-    name: Publish Container Images to GHCR
-    needs: [verify-gate, build-python, build-rust]
+    name: Publish Multi-Arch Container Images to GHCR
+    needs: [verify-gate, verify-enterprise, build-python, build-rust]
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Extract tag
+      - name: Extract tag & latest eligibility
         id: meta
-        run: echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
-      - name: Build & push base (0-dep stdlib) image
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if [[ "$TAG" == *-* ]]; then
+            echo "is_stable=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_stable=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build & push base (0-dep stdlib) multi-arch image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: deploy/Dockerfile
           target: base
+          platforms: linux/amd64,linux/arm64
+          provenance: true
+          sbom: true
           push: true
           tags: |
             ghcr.io/creativeuncommons/zerostack:${{ steps.meta.outputs.tag }}
-            ghcr.io/creativeuncommons/zerostack:latest
-      - name: Build & push enterprise (cryptography + psycopg) image
+            ${{ steps.meta.outputs.is_stable == 'true' && 'ghcr.io/creativeuncommons/zerostack:latest' || '' }}
+      - name: Build & push enterprise (pinned --require-hashes) multi-arch image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: deploy/Dockerfile
           target: enterprise
+          platforms: linux/amd64,linux/arm64
+          provenance: true
+          sbom: true
           push: true
           tags: |
             ghcr.io/creativeuncommons/zerostack:${{ steps.meta.outputs.tag }}-enterprise
 
   publish-pypi:
     name: Publish to PyPI (OIDC Trusted Publishing)
-    needs: [verify-gate, build-python, build-rust]
+    needs: [verify-gate, verify-enterprise, build-python, build-rust]
     permissions:
       id-token: write
     runs-on: ubuntu-latest
@@ -187,10 +247,12 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:
-    name: Publish GitHub Release
-    needs: [verify-gate, build-python, build-rust]
+    name: Publish GitHub Release w/ Mandatory SBOMs & Provenance
+    needs: [verify-gate, verify-enterprise, build-python, build-rust, publish-ghcr]
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
@@ -199,10 +261,15 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
-      - name: Include SBOMs & SHA256SUMS
+      - name: Require SBOMs & compute SHA256SUMS
         run: |
-          cp sbom/zerostack-v2.1.0.*.json artifacts/ 2>/dev/null || true
+          cp sbom/zerostack-v2.1.0.cdx.json artifacts/
+          cp sbom/zerostack-v2.1.0.spdx.json artifacts/
           (cd artifacts && sha256sum * > SHA256SUMS.txt)
+      - name: Attest build provenance (SLSA)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: artifacts/*
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:

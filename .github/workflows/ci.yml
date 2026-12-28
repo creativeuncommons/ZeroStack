@@ -49,7 +49,7 @@ jobs:
           PY=$(command -v python3 || command -v python)
           $PY scripts/zerostack-check --audit
 
-      - name: Run ZeroGuard & Sprint B/C/D Unit Suites
+      - name: Run ZeroGuard & Sprint B/C/D/E Unit Suites
         shell: bash
         run: |
           PY=$(command -v python3 || command -v python)
@@ -57,6 +57,7 @@ jobs:
           $PY -m unittest discover -s tests -p 'test_sprint_b_gateway_sse_and_setup.py'
           $PY -m unittest discover -s tests -p 'test_sprint_c_release_ready.py'
           $PY -m unittest discover -s tests -p 'test_sprint_d_closure.py'
+          $PY -m unittest discover -s tests -p 'test_sprint_e_production.py'
 
   rust-crates:
     name: Rust Parity Tests (locked)
@@ -73,6 +74,46 @@ jobs:
           cargo test --locked --manifest-path packages/ZeroMCP/zeromcp-rs/Cargo.toml
           cargo test --locked --manifest-path packages/ZeroLeak/zeroleak-rs/Cargo.toml
           python3 scripts/generate_sbom.py --version 2.1.0 --out-dir /tmp/zs_sbom_ci
+      - name: Build zeroguard-rs release binary & verify env -S parity
+        run: |
+          cargo build --release --locked --manifest-path packages/ZeroGuard/zeroguard-rs/Cargo.toml
+          python3 -m unittest discover -s packages/ZeroGuard/tests -p 'test_zeroguard.py'
+
+  enterprise-integration:
+    name: Enterprise PG, JWKS (cryptography) & Security Gauntlet
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: zerostack_ci
+          POSTGRES_PASSWORD: ci_pg_password_012345
+          POSTGRES_DB: zerostack_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zerostack_ci -d zerostack_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned enterprise deps (--require-hashes)
+        run: |
+          python3 -m pip install --no-cache-dir --require-hashes -r deploy/requirements-enterprise.txt
+      - name: Run real PostgreSQL + JWKS + 12-battery security gauntlet
+        env:
+          ZEROSTACK_POSTGRES_DSN: "postgresql://zerostack_ci:ci_pg_password_012345@127.0.0.1:5432/zerostack_ci"
+        run: |
+          python3 -m unittest discover -s tests -p 'test_sprint_c_release_ready.py'
+          python3 -m unittest discover -s tests -p 'test_sprint_d_closure.py'
+          python3 -m unittest discover -s tests -p 'test_sprint_e_production.py'
+          python3 benchmarks/v2_security_gauntlet.py --postgres-dsn "$ZEROSTACK_POSTGRES_DSN" --race-procs 16
 
   wheel-smoke:
     name: Single-Wheel Clean Venv Smoke Test
@@ -101,7 +142,7 @@ jobs:
           /tmp/zs_clean/bin/zerostack check
 
   docker-and-helm:
-    name: Docker Compose Live Smoke, Helm Lint & Doc CLI Flags
+    name: Docker Compose Auth Smoke, Helm Kind Install & Doc Checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -114,27 +155,50 @@ jobs:
         uses: azure/setup-helm@v4
         with:
           version: v3.16.4
-      - name: Helm lint & template check
+      - name: Helm lint, required guards & template verification
         run: |
-          helm lint deploy/helm/zerostack
+          helm lint deploy/helm/zerostack \
+            --set gatewayConfig.verifiedAtMs=1767225600000 \
+            --set gatewayConfig.expiresAtMs=1830297600000
+          # Must fail when verifiedAtMs/expiresAtMs omitted
+          if helm template zs-bad deploy/helm/zerostack --set gatewayConfig.openaiAccountId=acct-ci --set gatewayConfig.zdrAttestationRef=zdr-ci --set 'gatewayConfig.approvedProviderCidrs={10.0.0.0/8}' --set gatewayConfig.tenantId=tenant-ci >/dev/null 2>&1; then
+            echo "ERROR: Helm must reject missing verifiedAtMs/expiresAtMs" >&2; exit 1
+          fi
+          # Must fail when replicaCount > 1 without postgres.enabled=true
+          if helm template zs-bad2 deploy/helm/zerostack --set replicaCount=2 --set gatewayConfig.verifiedAtMs=1767225600000 --set gatewayConfig.expiresAtMs=1830297600000 >/dev/null 2>&1; then
+            echo "ERROR: Helm must reject replicaCount=2 without postgres.enabled=true" >&2; exit 1
+          fi
+          # Must fail when allowPostgresPort=5432 without postgresCidrs/postgresPodSelector
+          if helm template zs-bad3 deploy/helm/zerostack --set networkPolicy.allowPostgresPort=5432 --set gatewayConfig.verifiedAtMs=1767225600000 --set gatewayConfig.expiresAtMs=1830297600000 >/dev/null 2>&1; then
+            echo "ERROR: Helm must reject unrestricted allowPostgresPort=5432" >&2; exit 1
+          fi
           RENDERED=$(helm template zs-ci deploy/helm/zerostack \
             --set gatewayConfig.openaiAccountId=acct-ci \
+            --set gatewayConfig.anthropicAccountId=acct-anth \
             --set gatewayConfig.zdrAttestationRef=zdr-ci \
+            --set gatewayConfig.verifiedAtMs=1767225600000 \
+            --set gatewayConfig.expiresAtMs=1830297600000 \
             --set 'gatewayConfig.approvedProviderCidrs={10.0.0.0/8}' \
+            --set networkPolicy.allowPostgresPort=5432 \
+            --set 'networkPolicy.postgresCidrs={10.0.0.0/16}' \
             --set gatewayConfig.tenantId=tenant-ci)
-          echo "$RENDERED" | grep -q 'acct-ci'
+          echo "$RENDERED" | grep -q 'primary-anthropic'
           echo "$RENDERED" | grep -q 'v2.1.0-enterprise'
           echo "$RENDERED" | grep -q 'expires_at_ms.*1830297600000'
-      - name: Doc CLI-flag smoke check
+          echo "$RENDERED" | grep -q 'logs:'
+          echo "$RENDERED" | grep -q '10.0.0.0/16'
+      - name: Doc CLI-flag & stale-reference guard
         run: |
           python3 -m zerostack.cli --help >/dev/null
           python3 -m zerostack.cli gateway serve --help | grep -q -- '--bind-container'
           python3 -m zerostack.cli guard setup --help | grep -q -- '--dir'
           python3 packages/ZeroGuard/zeroguard-py/zeroguard.py setup --help | grep -q -- '--dir'
           python3 packages/ZeroMCP/zeromcp-py/zeromcp.py --help | grep -q -- '--registry-lock'
-      - name: Build base container & run live docker compose health/401 smoke test
+          ! grep -rnE "NVIDIA L4|d22564c|worker:2\.0|--version 2\.0\.0" README.md QUICKSTART.md
+      - name: Build base & enterprise images + live Compose health/401 + special-char PG password smoke
         run: |
           docker build --target base -f deploy/Dockerfile -t zerostack:ci-base .
+          docker build --target enterprise -f deploy/Dockerfile -t zerostack:ci-ent .
           mkdir -p /tmp/zs_cfg
           python3 -m zerostack.cli init --level 1 --dir /tmp/zs_cfg --group-readable
           chmod 755 /tmp/zs_cfg
@@ -148,13 +212,15 @@ jobs:
           APPROVED_PROVIDER_CIDR=10.0.0.0/8
           TENANT_ID=tenant-ci
           ZEROMCP_AUTH_SECRET=ci-internal-hs256-secret-0123456789abcdef
-          POSTGRES_USER=zerostack
-          POSTGRES_PASSWORD=ci-pg-password-012345
+          POSTGRES_USER=zerostack_admin
+          POSTGRES_PASSWORD=admin-ci-password-012345
+          ZEROSTACK_APP_USER=zerostack_app
+          ZEROSTACK_APP_PASSWORD=p@ss:w/rd?1#2%3_ci
           POSTGRES_DB=zerostack
           ZEROSTACK_CONFIG_DIR=/tmp/zs_cfg
           EOF
           docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml up -d --build
-          trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "=== GATEWAY LOGS ==="; docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml logs zerostack-gateway || true; fi; docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml down -v; rm -rf /tmp/zs_cfg /tmp/zs.env' EXIT
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml logs || true; fi; docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml down -v; rm -rf /tmp/zs_cfg /tmp/zs.env' EXIT
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:8787/health >/dev/null; then break; fi
             sleep 2
@@ -163,3 +229,33 @@ jobs:
           STATUS=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8787/v1/chat/completions -H 'Content-Type: application/json' -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hi"}]}')
           echo "Unauth POST status: $STATUS"
           test "$STATUS" = "401"
+      - name: Ephemeral kind cluster Helm install smoke test
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: zs-ci-kind
+      - name: Load image & Helm install into kind
+        run: |
+          docker tag zerostack:ci-ent ghcr.io/creativeuncommons/zerostack:v2.1.0-enterprise
+          kind load docker-image ghcr.io/creativeuncommons/zerostack:v2.1.0-enterprise --name zs-ci-kind
+          kubectl create secret generic zerostack-runtime-secrets \
+            --from-literal=OPENAI_API_KEY=sk-ci \
+            --from-literal=ZEROMCP_AUTH_SECRET=ci-internal-hs256-secret-0123456789abcdef
+          helm install zs-kind deploy/helm/zerostack \
+            --set image.pullPolicy=Never \
+            --set otelSidecar.enabled=false \
+            --set gatewayConfig.openaiAccountId=acct-ci \
+            --set gatewayConfig.zdrAttestationRef=zdr-ci \
+            --set gatewayConfig.verifiedAtMs=1767225600000 \
+            --set gatewayConfig.expiresAtMs=1830297600000 \
+            --set 'gatewayConfig.approvedProviderCidrs={10.0.0.0/8}' \
+            --set gatewayConfig.tenantId=tenant-ci \
+            --wait --timeout=120s
+          kubectl get pods
+          kubectl port-forward svc/zs-kind-zerostack 18787:8787 &
+          PF_PID=$!
+          trap "kill $PF_PID 2>/dev/null || true" EXIT
+          sleep 3
+          curl -sf http://127.0.0.1:18787/health | grep -q 'healthy'
+          KIND_401=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18787/v1/chat/completions -H 'Content-Type: application/json' -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hi"}]}')
+          test "$KIND_401" = "401"
+          echo "kind Helm /health=200 & unauth POST=401 PASS"

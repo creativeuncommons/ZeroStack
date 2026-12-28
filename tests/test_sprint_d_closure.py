@@ -511,7 +511,9 @@ class TestSprintDClosure(unittest.TestCase):
         vals = (SUITE_ROOT / "deploy" / "helm" / "zerostack" / "values.yaml").read_text(encoding="utf-8")
         self.assertIn('tag: "v2.1.0-enterprise"', vals)
         self.assertIn("budgetDbPath:", vals)
-        self.assertIn("expiresAtMs: 1830297600000", vals)
+        self.assertIn('expiresAtMs: ""', vals)
+        cm = (SUITE_ROOT / "deploy" / "helm" / "zerostack" / "templates" / "configmap-gateway.yaml").read_text(encoding="utf-8")
+        self.assertIn("required", cm)
         dep = (SUITE_ROOT / "deploy" / "helm" / "zerostack" / "templates" / "deployment.yaml").read_text(encoding="utf-8")
         self.assertIn("--budget-db", dep)
 

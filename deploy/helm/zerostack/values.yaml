@@ -35,13 +35,24 @@ budgetDbPath: /var/lib/zerostack/budget.db
 existingSecretName: zerostack-runtime-secrets
 existingConfigMapName: ""
 
+# Multi-host HA: set postgres.enabled=true when replicaCount > 1 (SQLite budgetDbPath is strictly single-coordinator).
+postgres:
+  enabled: false
+
+# Optional PersistentVolumeClaim for /var/lib/zerostack (recommended when postgres.enabled=false).
+persistence:
+  enabled: false
+  size: 1Gi
+  storageClassName: ""
+
 gatewayConfig:
   tenantId: "${TENANT_ID}"
   openaiAccountId: "${OPENAI_ACCOUNT_ID}"
-  anthropicAccountId: "${ANTHROPIC_ACCOUNT_ID}"
+  anthropicAccountId: ""
   zdrAttestationRef: "${ZDR_ATTESTATION_REF}"
-  verifiedAtMs: 1767225600000
-  expiresAtMs: 1830297600000
+  # REQUIRED: explicit epoch-millisecond timestamps of your own ZDR verification & expiry (no pre-filled defaults).
+  verifiedAtMs: ""
+  expiresAtMs: ""
   approvedProviderCidrs:
     - "${APPROVED_PROVIDER_CIDR}"
   ipFamily: "any"
@@ -55,5 +66,9 @@ otelSidecar:
 networkPolicy:
   enabled: true
   allowDns: true
-  allowPostgresPort: 5432
+  # Default 0 prevents unrestricted 0.0.0.0/0:5432 egress. When setting allowPostgresPort: 5432,
+  # you MUST also configure postgresCidrs and/or postgresPodSelector so egress is strictly scoped.
+  allowPostgresPort: 0
+  postgresCidrs: []
+  postgresPodSelector: {}
   allowedEgressCidrs: []

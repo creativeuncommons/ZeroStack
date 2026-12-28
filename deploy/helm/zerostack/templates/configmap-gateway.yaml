@@ -1,4 +1,6 @@
 {{- if not .Values.existingConfigMapName }}
+{{- $verifiedAt := required "gatewayConfig.verifiedAtMs is required (epoch ms of your ZDR verification)" .Values.gatewayConfig.verifiedAtMs -}}
+{{- $expiresAt := required "gatewayConfig.expiresAtMs is required (epoch ms when your ZDR attestation expires)" .Values.gatewayConfig.expiresAtMs -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -36,10 +38,25 @@ data:
           "account_or_project": {{ .Values.gatewayConfig.openaiAccountId | quote }},
           "owner": "platform-security",
           "zdr_contractual_attestation_ref": {{ .Values.gatewayConfig.zdrAttestationRef | quote }},
-          "verified_at_ms": {{ .Values.gatewayConfig.verifiedAtMs | int64 }},
-          "expires_at_ms": {{ .Values.gatewayConfig.expiresAtMs | int64 }},
+          "verified_at_ms": {{ $verifiedAt | int64 }},
+          "expires_at_ms": {{ $expiresAt | int64 }},
           "feature_eligibility": ["chat_completions", "streaming", "tools"]
-        }
+        }{{ if .Values.gatewayConfig.anthropicAccountId }},
+        {
+          "route_id": "primary-anthropic",
+          "provider": "anthropic",
+          "protocol": "anthropic",
+          "endpoint": "/v1/messages",
+          "upstream_url": "https://api.anthropic.com/v1/messages",
+          "model": "claude-sonnet-4-20250514",
+          "region": "us",
+          "account_or_project": {{ .Values.gatewayConfig.anthropicAccountId | quote }},
+          "owner": "platform-security",
+          "zdr_contractual_attestation_ref": {{ .Values.gatewayConfig.zdrAttestationRef | quote }},
+          "verified_at_ms": {{ $verifiedAt | int64 }},
+          "expires_at_ms": {{ $expiresAt | int64 }},
+          "feature_eligibility": ["messages", "streaming", "tools"]
+        }{{ end }}
       ]
     }
   egress_policy.json: |

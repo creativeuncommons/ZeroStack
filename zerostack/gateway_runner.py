@@ -28,6 +28,7 @@ import sys
 import threading
 import time
 import unicodedata
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
@@ -46,7 +47,7 @@ from gateway_v2 import (  # noqa: E402
     UpstreamAttemptResult,
     make_pinned_sse_stream_transport,
 )
-from cloud_auth import VertexOAuthTokenProvider, build_provider_auth_headers  # noqa: E402
+from cloud_auth import AWSCredentialsProvider, VertexOAuthTokenProvider, build_provider_auth_headers  # noqa: E402
 from budget_v2 import BudgetLedgerV2, PostgresBudgetBackend  # noqa: E402
 from zeroleak_v2 import ThreeRepMasker, UNICODE_VERSION_EXPECTED  # noqa: E402
 
@@ -558,7 +559,15 @@ def build_gateway_from_config_dir(
             )
 
     # Wire budget backend (fail closed unless --allow-unbudgeted explicitly passed)
+    # Build safely URL-encoded DSN from raw env components when ZEROSTACK_POSTGRES_DSN is unset (Astra P1-04)
     pg_dsn = env_map.get("ZEROSTACK_POSTGRES_DSN", "").strip()
+    if not pg_dsn and env_map.get("ZEROSTACK_POSTGRES_HOST", "").strip():
+        pg_host = env_map["ZEROSTACK_POSTGRES_HOST"].strip()
+        pg_port = env_map.get("ZEROSTACK_POSTGRES_PORT", "5432").strip() or "5432"
+        pg_db = env_map.get("ZEROSTACK_POSTGRES_DB", "zerostack").strip() or "zerostack"
+        pg_user = urllib.parse.quote(env_map.get("ZEROSTACK_POSTGRES_USER", "zerostack").strip(), safe="")
+        pg_pass = urllib.parse.quote(env_map.get("ZEROSTACK_POSTGRES_PASSWORD", ""), safe="")
+        pg_dsn = f"postgresql://{pg_user}:{pg_pass}@{pg_host}:{pg_port}/{urllib.parse.quote(pg_db, safe='')}"
     postgres_enabled = bool(pg_dsn)
     budget_enabled = bool(budget_db or pg_dsn)
     if not budget_enabled and not allow_unbudgeted:
@@ -618,9 +627,27 @@ def build_gateway_from_config_dir(
     def _route_account_resolver(route_id: str) -> Optional[str]:
         return route_accounts.get(route_id) or None
 
-    vertex_provider = VertexOAuthTokenProvider(egress_adapter=egress_adapter) if any(
-        "vertex" in p.lower() for p in route_providers.values()
-    ) else None
+    vertex_use_meta = any(
+        bool(r.get("use_metadata_server", False))
+        for r in (ret_raw.get("routes") or [])
+        if isinstance(r, dict) and "vertex" in str(r.get("provider", "")).lower()
+    )
+    vertex_provider = VertexOAuthTokenProvider(
+        service_account_path=env_map.get("GOOGLE_APPLICATION_CREDENTIALS") or None,
+        static_token=env_map.get("GOOGLE_OAUTH_ACCESS_TOKEN") or None,
+        egress_adapter=egress_adapter,
+        use_metadata_server=vertex_use_meta,
+    ) if any("vertex" in p.lower() for p in route_providers.values()) else None
+
+    def _aws_env_refresh() -> Tuple[str, str, Optional[str], float]:
+        ak = env_map.get("AWS_ACCESS_KEY_ID", "").strip()
+        sk = env_map.get("AWS_SECRET_ACCESS_KEY", "").strip()
+        st = env_map.get("AWS_SESSION_TOKEN", "").strip() or None
+        return ak, sk, st, time.time() + 300.0
+
+    aws_provider = AWSCredentialsProvider(
+        refresh_fn=_aws_env_refresh,
+    ) if any("bedrock" in p.lower() for p in route_providers.values()) else None
 
     def _route_auth_headers(
         route_id: str,
@@ -638,9 +665,11 @@ def build_gateway_from_config_dir(
             url=url or route_urls.get(route_id, ""),
             body=body_bytes,
             api_key=api_key,
+            entra_bearer_token=env_map.get("AZURE_OPENAI_ENTRA_TOKEN") or None,
             region=route_regions.get(route_id, "us-east-1"),
             aws_secret_key=env_map.get("AWS_SECRET_ACCESS_KEY") or None,
             aws_session_token=env_map.get("AWS_SESSION_TOKEN") or None,
+            aws_credentials_provider=aws_provider,
             vertex_token_provider=vertex_provider,
             extra_headers=extra_headers,
         )
@@ -794,6 +823,16 @@ def build_gateway_from_config_dir(
             return True
         return identity is not None
 
+    # Optional config-dir ZeroGuard policy & killswitch wiring
+    guard_engine = None
+    policy_file = cfg_path / "policy.json"
+    if policy_file.exists():
+        try:
+            loaded_rules, _ = zeroguard.load_policy_file(policy_file)
+            guard_engine = zeroguard.ZeroGuardEngine(rules=loaded_rules)
+        except Exception as exc:
+            warnings.append(f"Failed to load optional policy.json: {exc}")
+
     dispatcher = GatewayV2Dispatcher(
         retention_policy=retention_policy,
         egress_policy=egress_policy,
@@ -807,6 +846,9 @@ def build_gateway_from_config_dir(
         stream_accounting_hooks=stream_hooks,
         request_accounting_hooks=request_hooks,
         model_alias_resolver=(lambda m: model_aliases.get(m, m)) if model_aliases else None,
+        guard_engine=guard_engine,
+        killswitch_client=killswitch_client,
+        otlp_exporter=otlp_exporter,
         reserve_attempt_fn=reserve_fn,
         token_validator=validator,
         masker=masker,
@@ -816,15 +858,6 @@ def build_gateway_from_config_dir(
         transport_enforces_egress=True,
         clock_ms=lambda: int(time.time() * 1000),
     )
-    # Optional config-dir ZeroGuard policy & killswitch wiring
-    guard_engine = None
-    policy_file = cfg_path / "policy.json"
-    if policy_file.exists():
-        try:
-            loaded_rules, _ = zeroguard.load_policy_file(policy_file)
-            guard_engine = zeroguard.ZeroGuardEngine(rules=loaded_rules)
-        except Exception as exc:
-            warnings.append(f"Failed to load optional policy.json: {exc}")
     # Attach runtime handles for clean inspection/shutdown
     dispatcher._ledger = ledger  # type: ignore[attr-defined]
     dispatcher._guard = guard_engine  # type: ignore[attr-defined]
@@ -888,6 +921,12 @@ def serve_gateway(
         uds_path=unix_socket,
         allow_non_loopback=bind_container,
     )
+    otlp_relay = None
+    otlp_exp = getattr(dispatcher, "_otlp_exporter", None)
+    led = getattr(dispatcher, "_ledger", None)
+    if otlp_exp is not None and led is not None and hasattr(led, "claim_pending_batch"):
+        otlp_relay = OutboxOTLPRelay(led, otlp_exp)
+        otlp_relay.start()
     server.start()
     stop_evt = threading.Event()
 
@@ -897,11 +936,16 @@ def serve_gateway(
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
     target = unix_socket if unix_socket else f"http://{server.host}:{server.port}"
-    print(f"ZeroStack gateway v2.1.0 listening on {target} (routes={val.routes_loaded}, auth={val.auth_enabled}, sse={val.sse_enabled}, postgres={val.postgres_enabled})", flush=True)
+    print(f"ZeroStack gateway v2.1.0 listening on {target} (routes={val.routes_loaded}, auth={val.auth_enabled}, sse={val.sse_enabled}, postgres={val.postgres_enabled}, otlp_relay={otlp_relay is not None})", flush=True)
     try:
         while not stop_evt.is_set():
             stop_evt.wait(0.5)
     finally:
+        if otlp_relay is not None:
+            try:
+                otlp_relay.stop()
+            except Exception:
+                pass
         server.stop()
         ledger = getattr(dispatcher, "_ledger", None)
         if ledger is not None:

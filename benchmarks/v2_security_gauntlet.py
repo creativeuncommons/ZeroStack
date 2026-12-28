@@ -1021,6 +1021,87 @@ def run_v11_sprint_c_live_gateway_cloud_sdk_chaos() -> Dict[str, Any]:
         shutil.rmtree(td, ignore_errors=True)
 
 
+def run_v12_sprint_e_production_hardening() -> Dict[str, Any]:
+    """Battery v12: Sprint E shell bypasses, Azure ZDR streaming, dispatcher live controls & egress release."""
+    from ecosystem_loader import zeroguard, zeroleak
+    zg = zeroguard.ZeroGuardEngine([
+        zeroguard.PolicyRule("no-fp", zeroguard.RuleTrigger.RUN, deny=["git push --force *", "rm -rf /"], say="blocked"),
+        zeroguard.PolicyRule("no-evil", zeroguard.RuleTrigger.TOOL, deny_tools=["evil_*"], say="blocked"),
+    ])
+    env_attached_ok = all(
+        not zg.evaluate_command(c).allowed
+        for c in (
+            'env -S"git push --force origin main"',
+            'env -iS "git push --force origin main"',
+            'env -ivS"rm -rf /"',
+            "env - git push --force origin main",
+            "env -v git push --force origin main",
+            "env --ignore-environment git push --force origin main",
+            "command -p git push --force origin main",
+            "exec -a fake git push --force origin main",
+            "time -p git push --force origin main",
+            "nice -n10 git push --force origin main",
+        )
+    )
+    from gateway_v2 import GatewayResponse, GatewayV2Dispatcher, _CloudEventStreamUnmasker
+    from egress_policy import EgressError
+    from retention_policy import RetentionAttestation, RetentionPolicy
+    from zeroleak_v2 import ThreeRepMasker
+    now_ms = 1_767_225_600_000
+    rp_az = RetentionPolicy((RetentionAttestation(
+        route_id="az", provider="azure_openai", protocol="azure_openai",
+        endpoint="/openai/deployments/gpt-4o-mini/chat/completions",
+        model="gpt-4o-mini", region="eastus", account_or_project="acct", owner="ops",
+        zdr_contractual_attestation_ref="zdr", verified_at_ms=now_ms - 1000, expires_at_ms=now_ms + 60_000,
+        feature_eligibility=frozenset({"azure_openai", "streaming"}),
+    ),))
+    log = []
+    d_az = GatewayV2Dispatcher(
+        retention_policy=rp_az,
+        route_selector=lambda p, b: "az",
+        route_account_resolver=lambda r: "acct",
+        stream_transport=lambda r, p, b, h: (_ for _ in ()).throw(EgressError("EGRESS_IP_DENIED", "blocked")),
+        stream_accounting_hooks={
+            "reserve": lambda b, r, i: (log.append("reserve"), "t1")[1],
+            "dispatch": lambda t, r, i: log.append("dispatch"),
+            "release": lambda t: log.append("release"),
+            "settle": lambda t, e, r="": log.append("settle"),
+            "mark_unknown_outcome": lambda t, rs: log.append("unknown"),
+        },
+        masker=ThreeRepMasker(zeroleak.ZeroLeak()),
+        guard_engine=zg,
+        require_auth=False,
+        transport_enforces_egress=True,
+        clock_ms=lambda: now_ms,
+    )
+    r_store = d_az.open_stream(
+        "POST",
+        "/openai/deployments/gpt-4o-mini/chat/completions?api-version=2024-10-21",
+        {"model": "gpt-4o-mini", "stream": True, "store": True, "messages": [{"role": "user", "content": "hi"}]},
+    )
+    az_store_blocked = isinstance(r_store, GatewayResponse) and r_store.status == 403
+    r_eg = d_az.open_stream(
+        "POST",
+        "/openai/deployments/gpt-4o-mini/chat/completions?api-version=2024-10-21",
+        {"model": "gpt-4o-mini", "stream": True, "messages": [{"role": "user", "content": "hi"}]},
+    )
+    egress_released_ok = isinstance(r_eg, GatewayResponse) and r_eg.status == 403 and log == ["reserve", "release"]
+    zl = zeroleak.ZeroLeak()
+    zl.mask("SSN 123-45-6789", trace_id="v12")
+    u_br = _CloudEventStreamUnmasker(zl, "v12", "bedrock", disclosure_authorizer=lambda _a, _b, _c: True)
+    evs = u_br.process_event({"contentBlockDelta": {"contentBlockIndex": 0, "delta": {"text": "[SSN"}}})
+    evs += u_br.process_event({"contentBlockDelta": {"contentBlockIndex": 0, "delta": {"text": "_1]"}}})
+    evs += u_br.finalize()
+    cloud_split_ok = "".join(e["contentBlockDelta"]["delta"]["text"] for e in evs) == "123-45-6789"
+    return {
+        "env_attached_prefix_blocked": env_attached_ok,
+        "azure_store_true_blocked": az_store_blocked,
+        "egress_prestream_released": egress_released_ok,
+        "cloud_split_unmask_ok": cloud_split_ok,
+        "passed": all((env_attached_ok, az_store_blocked, egress_released_ok, cloud_split_ok)),
+    }
+
+
 def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[str, Any]:
     t0 = time.perf_counter()
     v1 = run_v1_sql_attack_battery(postgres_dsn)
@@ -1034,7 +1115,8 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
     v9 = run_v9_g5_migration_arb_init_chaos()
     v10 = run_v10_sprint_b_gateway_sse_setup_chaos()
     v11 = run_v11_sprint_c_live_gateway_cloud_sdk_chaos()
-    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11))
+    v12 = run_v12_sprint_e_production_hardening()
+    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12))
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "postgres_enabled": bool(postgres_dsn),
@@ -1051,6 +1133,7 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
             "v9_g5_migration_arb_init_chaos": v9,
             "v10_sprint_b_gateway_sse_setup_chaos": v10,
             "v11_sprint_c_live_gateway_cloud_sdk_chaos": v11,
+            "v12_sprint_e_production_hardening": v12,
         },
         "passed": overall,
     }

@@ -349,7 +349,8 @@ def _wrap_sync_stream_unmask(sess: Any, raw_stream: Any):
                 elif key[0] == "an_json":
                     yield {"type": "content_block_delta", "index": key[1], "delta": {"type": "input_json_delta", "partial_json": tail}}
     finally:
-        sess.purge_vault()
+        if getattr(sess, "clear_vault_on_exit", False):
+            sess.purge_vault()
 
 
 async def _wrap_async_stream_unmask(sess: Any, raw_stream: Any):
@@ -370,7 +371,8 @@ async def _wrap_async_stream_unmask(sess: Any, raw_stream: Any):
                 elif key[0] == "an_json":
                     yield {"type": "content_block_delta", "index": key[1], "delta": {"type": "input_json_delta", "partial_json": tail}}
     finally:
-        sess.purge_vault()
+        if getattr(sess, "clear_vault_on_exit", False):
+            sess.purge_vault()
 
 
 def _prepare_openai_kwargs(sess: Any, pipe: ZeroStackPipeline, kwargs: Dict[str, Any], top_k: Any, strict: bool) -> Dict[str, Any]:
@@ -615,7 +617,8 @@ def wrap_anthropic(client: Any, pipeline: Optional[ZeroStackPipeline] = None) ->
                     try:
                         return cm.__exit__(et, ev, tb)
                     finally:
-                        sess.purge_vault()
+                        if getattr(sess, "clear_vault_on_exit", False):
+                            sess.purge_vault()
                         sess.__exit__(et, ev, tb)
 
             return _GuardedStreamCM()

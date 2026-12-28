@@ -21,14 +21,20 @@ services:
       APPROVED_PROVIDER_CIDR: "${APPROVED_PROVIDER_CIDR}"
       TENANT_ID: "${TENANT_ID}"
       ZEROMCP_AUTH_SECRET: "${ZEROMCP_AUTH_SECRET:?ZEROMCP_AUTH_SECRET is required}"
-      # Note: URL-encode special characters (e.g. @ : / ?) inside POSTGRES_PASSWORD when building DSN.
-      ZEROSTACK_POSTGRES_DSN: "postgresql://${POSTGRES_USER:-zerostack}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-zerostack}"
+      # Separate raw connection components avoid URI-encoding failures on @ : / ? # % in passwords.
+      # Connects as dedicated least-privilege non-superuser role `zerostack_app`.
+      ZEROSTACK_POSTGRES_HOST: "postgres"
+      ZEROSTACK_POSTGRES_PORT: "5432"
+      ZEROSTACK_POSTGRES_DB: "${POSTGRES_DB:-zerostack}"
+      ZEROSTACK_POSTGRES_USER: "${ZEROSTACK_APP_USER:-zerostack_app}"
+      ZEROSTACK_POSTGRES_PASSWORD: "${ZEROSTACK_APP_PASSWORD:?ZEROSTACK_APP_PASSWORD is required}"
       # Optional native cloud provider credentials (only set for providers enabled in retention_policy.json)
       AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID:-}"
       AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY:-}"
       AWS_SESSION_TOKEN: "${AWS_SESSION_TOKEN:-}"
       AWS_REGION: "${AWS_REGION:-}"
       AZURE_OPENAI_API_KEY: "${AZURE_OPENAI_API_KEY:-}"
+      AZURE_OPENAI_ENTRA_TOKEN: "${AZURE_OPENAI_ENTRA_TOKEN:-}"
       GOOGLE_OAUTH_ACCESS_TOKEN: "${GOOGLE_OAUTH_ACCESS_TOKEN:-}"
       GOOGLE_APPLICATION_CREDENTIALS: "${GOOGLE_APPLICATION_CREDENTIALS:-}"
     volumes:
@@ -56,13 +62,16 @@ services:
       - /var/run/postgresql:rw,nosuid,size=16m
     environment:
       POSTGRES_DB: "${POSTGRES_DB:-zerostack}"
-      POSTGRES_USER: "${POSTGRES_USER:-zerostack}"
+      POSTGRES_USER: "${POSTGRES_USER:-zerostack_admin}"
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
+      ZEROSTACK_APP_USER: "${ZEROSTACK_APP_USER:-zerostack_app}"
+      ZEROSTACK_APP_PASSWORD: "${ZEROSTACK_APP_PASSWORD:?ZEROSTACK_APP_PASSWORD is required}"
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - pg-data:/var/lib/postgresql/data
+      - ./postgres/init-app-role.sql:/docker-entrypoint-initdb.d/10-init-app-role.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-zerostack} -d ${POSTGRES_DB:-zerostack}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-zerostack_admin} -d ${POSTGRES_DB:-zerostack}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -78,7 +87,7 @@ services:
       - no-new-privileges:true
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
-      - ../configs/otel-collector-zerostack-v2.yaml:/etc/otelcol/config.yaml:ro
+      - ../configs/otel-collector-compose.yaml:/etc/otelcol/config.yaml:ro
     networks:
       - zerostack-internal
       # Uncomment to forward OTLP telemetry to an external SIEM / observability backend:

@@ -1,3 +1,6 @@
+{{- if and (gt (int .Values.replicaCount) 1) (not .Values.postgres.enabled) -}}
+{{- fail "replicaCount > 1 requires postgres.enabled=true (SQLite budgetDbPath is strictly single-coordinator)" -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -37,7 +40,7 @@ spec:
             - "0.0.0.0"
             - "--port"
             - {{ .Values.service.port | quote }}
-            {{- if .Values.budgetDbPath }}
+            {{- if and (not .Values.postgres.enabled) .Values.budgetDbPath }}
             - "--budget-db"
             - {{ .Values.budgetDbPath | quote }}
             {{- end }}
@@ -93,8 +96,13 @@ spec:
           configMap:
             name: {{ .Release.Name }}-zerostack-otel
         - name: state
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-zerostack-state
+          {{- else }}
           emptyDir:
             sizeLimit: 256Mi
+          {{- end }}
         - name: tmp
           emptyDir:
             sizeLimit: 128Mi

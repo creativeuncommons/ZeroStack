@@ -55,6 +55,7 @@ class ZeroStackSession:
         self.unmasked_fields_skipped = 0
         self.policy_checks = 0
         self.policy_blocked = 0
+        self._masked_count = 0
         self._keep_vault_alive = not self.clear_vault_on_exit
         self._turn_loop_id = session_id
 
@@ -144,7 +145,9 @@ class ZeroStackSession:
         """De-identifies sensitive entities using v2 NFKC+Cf-safe ThreeRepMasker (conversation-scoped vault)."""
         if getattr(self.pipeline, "_three_rep_masker", None) is not None:
             try:
-                return self.pipeline._three_rep_masker.mask(text, self.vault_trace_id).redacted_transport
+                res = self.pipeline._three_rep_masker.mask(text, self.vault_trace_id)
+                self._masked_count += len(getattr(res, "mapped_spans", ()))
+                return res.redacted_transport
             except Exception:
                 pass
         return self.pipeline.vault.mask(text, trace_id=self.vault_trace_id)
@@ -158,9 +161,19 @@ class ZeroStackSession:
         """Returns the cumulative count of masked entities recorded for this session vault."""
         tid = self.vault_trace_id or self.trace_id
         if not tid:
-            return 0
-        receipt = self.pipeline.vault.get_audit_receipt(self.trace_id)
-        return int(getattr(receipt, "masked_count", 0)) if receipt is not None else 0
+            return self._masked_count
+        receipt = self.pipeline.vault.get_audit_receipt(tid)
+        receipt_cnt = int(getattr(receipt, "masked_count", 0)) if receipt is not None else 0
+        vault_cnt = 0
+        sv = getattr(self.pipeline.vault, "vault", None)
+        if sv is not None:
+            try:
+                sessions = getattr(sv, "_sessions", {})
+                if isinstance(sessions, dict) and tid in sessions:
+                    vault_cnt = len(sessions[tid])
+            except Exception:
+                pass
+        return max(self._masked_count, receipt_cnt, vault_cnt)
 
     def evaluate_command(self, command: str) -> zeroguard.EvaluationVerdict:
         """Evaluates a shell command against ZeroGuard deterministic policy rules."""
