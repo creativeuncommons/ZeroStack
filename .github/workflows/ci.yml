@@ -49,7 +49,7 @@ jobs:
           PY=$(command -v python3 || command -v python)
           $PY scripts/zerostack-check --audit
 
-      - name: Run ZeroGuard & Sprint B/C/D/E/F Unit Suites
+      - name: Run ZeroGuard & Sprint B/C/D/E/F/G Unit Suites
         shell: bash
         run: |
           PY=$(command -v python3 || command -v python)
@@ -59,6 +59,7 @@ jobs:
           $PY -m unittest discover -s tests -p 'test_sprint_d_closure.py'
           $PY -m unittest discover -s tests -p 'test_sprint_e_production.py'
           $PY -m unittest discover -s tests -p 'test_sprint_f_closure.py'
+          $PY -m unittest discover -s tests -p 'test_sprint_g_closure.py'
 
   rust-crates:
     name: Rust Parity Tests (locked)
@@ -107,7 +108,7 @@ jobs:
       - name: Install pinned enterprise deps (--require-hashes)
         run: |
           python3 -m pip install --no-cache-dir --require-hashes -r deploy/requirements-enterprise.txt
-      - name: Run real PostgreSQL + JWKS + 12-battery security gauntlet
+      - name: Run real PostgreSQL + JWKS + 14-battery security gauntlet
         env:
           ZEROSTACK_POSTGRES_DSN: "postgresql://zerostack_ci:ci_pg_password_012345@127.0.0.1:5432/zerostack_ci"
         run: |
@@ -115,6 +116,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_sprint_d_closure.py'
           python3 -m unittest discover -s tests -p 'test_sprint_e_production.py'
           python3 -m unittest discover -s tests -p 'test_sprint_f_closure.py'
+          python3 -m unittest discover -s tests -p 'test_sprint_g_closure.py'
           python3 benchmarks/v2_security_gauntlet.py --postgres-dsn "$ZEROSTACK_POSTGRES_DSN" --race-procs 16
 
   wheel-smoke:
@@ -191,6 +193,16 @@ jobs:
           if helm template zs-bad6 deploy/helm/zerostack --set postgres.enabled=true --set gatewayConfig.verifiedAtMs=1767225600000 --set gatewayConfig.expiresAtMs=1830297600000 --set 'gatewayConfig.approvedProviderCidrs={10.0.0.0/8}' >/dev/null 2>&1; then
             echo "ERROR: Helm must reject postgres.enabled=true with allowPostgresPort=0" >&2; exit 1
           fi
+          # Must fail when otlpEgressCidrs contains 0.0.0.0/0 or ::/0, or externalOtlpEndpoint lacks otlpEgressCidrs
+          if helm template zs-bad7 deploy/helm/zerostack --set persistence.enabled=true --set 'networkPolicy.otlpEgressCidrs={0.0.0.0/0}' --set gatewayConfig.verifiedAtMs=1767225600000 --set gatewayConfig.expiresAtMs=1830297600000 --set 'gatewayConfig.approvedProviderCidrs={10.0.0.0/8}' >/dev/null 2>&1; then
+            echo "ERROR: Helm must reject 0.0.0.0/0 in otlpEgressCidrs" >&2; exit 1
+          fi
+          if helm template zs-bad8 deploy/helm/zerostack --set persistence.enabled=true --set 'networkPolicy.otlpEgressCidrs={::/0}' --set gatewayConfig.verifiedAtMs=1767225600000 --set gatewayConfig.expiresAtMs=1830297600000 --set 'gatewayConfig.approvedProviderCidrs={10.0.0.0/8}' >/dev/null 2>&1; then
+            echo "ERROR: Helm must reject ::/0 in otlpEgressCidrs" >&2; exit 1
+          fi
+          if helm template zs-bad9 deploy/helm/zerostack --set persistence.enabled=true --set otelSidecar.externalOtlpEndpoint=https://siem.example:4318 --set gatewayConfig.verifiedAtMs=1767225600000 --set gatewayConfig.expiresAtMs=1830297600000 --set 'gatewayConfig.approvedProviderCidrs={10.0.0.0/8}' >/dev/null 2>&1; then
+            echo "ERROR: Helm must reject externalOtlpEndpoint without otlpEgressCidrs" >&2; exit 1
+          fi
           RENDERED=$(helm template zs-ci deploy/helm/zerostack \
             --set persistence.enabled=true \
             --set gatewayConfig.openaiAccountId=acct-ci \
@@ -206,7 +218,7 @@ jobs:
           echo "$RENDERED" | grep -q 'v2.1.0-enterprise'
           echo "$RENDERED" | grep -q 'expires_at_ms.*1830297600000'
           echo "$RENDERED" | grep -q 'type: Recreate'
-          echo "$RENDERED" | grep -q 'policy.json'
+          echo "$RENDERED" | grep -qE '^  policy\.json:$'
           echo "$RENDERED" | grep -q 'logs:'
           echo "$RENDERED" | grep -q '10.0.0.0/16'
           # Verify HA Postgres render (replicaCount=2 + postgres.enabled=true)
@@ -226,10 +238,24 @@ jobs:
           python3 packages/ZeroGuard/zeroguard-py/zeroguard.py setup --help | grep -q -- '--dir'
           python3 packages/ZeroMCP/zeromcp-py/zeromcp.py --help | grep -q -- '--registry-lock'
           ! grep -rnE "NVIDIA L4|d22564c|worker:2\.0|--version 2\.0\.0|44\.0\.2|3\.2\.6|83ac234|151/151" README.md QUICKSTART.md ENTERPRISE_PLAYBOOK.md SECURITY.md docs/
-      - name: Build base & enterprise images + live Compose PG/RBAC/auth smoke
+      - name: Build base & enterprise images (.dockerignore nested canary) + live Compose PG/RBAC/OTLP smoke
         run: |
+          # Plant nested secret canaries and assert .dockerignore excludes ALL of them from both image stages
+          mkdir -p deploy/config
+          echo "CANARY_SECRET=should-not-bake" > deploy/.env
+          echo "CANARY_PEM" > deploy/config/canary.pem
+          echo "CANARY_DB" > deploy/canary.db
+          trap 'rm -f deploy/.env deploy/config/canary.pem deploy/canary.db; rmdir deploy/config 2>/dev/null || true' EXIT
           docker build --target base -f deploy/Dockerfile -t zerostack:ci-base .
           docker build --target enterprise -f deploy/Dockerfile -t zerostack:ci-ent .
+          for IMG in zerostack:ci-base zerostack:ci-ent; do
+            if docker run --rm --entrypoint /bin/sh "$IMG" -c 'test -e /app/deploy/.env || test -e /app/deploy/config/canary.pem || test -e /app/deploy/canary.db'; then
+              echo "ERROR: Nested secret canary leaked into $IMG" >&2; exit 1
+            fi
+          done
+          rm -f deploy/.env deploy/config/canary.pem deploy/canary.db
+          rmdir deploy/config 2>/dev/null || true
+          trap - EXIT
           mkdir -p /tmp/zs_cfg
           python3 -m zerostack.cli init --level 1 --dir /tmp/zs_cfg --group-readable
           chmod 755 /tmp/zs_cfg
@@ -260,13 +286,26 @@ jobs:
           STATUS=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8787/v1/chat/completions -H 'Content-Type: application/json' -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hi"}]}')
           echo "Unauth POST status: $STATUS"
           test "$STATUS" = "401"
-          # Verify zerostack_app CANNOT CREATE tables in public and gateway initialized PostgreSQL scope row!
+          # Verify zerostack_app CANNOT CREATE tables in public or DELETE from append-only audit chain
           if docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml exec -T postgres psql -U zerostack_app -d zerostack -c "CREATE TABLE should_fail (id int);" >/dev/null 2>&1; then
             echo "ERROR: zerostack_app must NOT have CREATE privilege on schema public" >&2; exit 1
+          fi
+          if docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml exec -T postgres psql -U zerostack_app -d zerostack -c "DELETE FROM zs_budget_audit_chain_events;" >/dev/null 2>&1; then
+            echo "ERROR: zerostack_app must NOT have DELETE privilege on zs_budget_audit_chain_events" >&2; exit 1
           fi
           PG_ROWS=$(docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml exec -T postgres psql -U zerostack_admin -d zerostack -tAc "SELECT COUNT(*) FROM zs_budget_scopes WHERE scope_type='org' AND scope_id='default';")
           echo "PG default scope rows: $PG_ROWS"
           test "$PG_ROWS" = "1"
+          # Wait briefly for OutboxOTLPRelay to ship GATEWAY_AUTH_DENIED to loopback otel-collector sidecar
+          EXPORTED_OK=0
+          for i in $(seq 1 10); do
+            EXP_CNT=$(docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml exec -T postgres psql -U zerostack_admin -d zerostack -tAc "SELECT COUNT(*) FROM zs_budget_audit_chain_events WHERE event_type='GATEWAY_AUTH_DENIED' AND export_state='EXPORTED';")
+            if [ "${EXP_CNT:-0}" -ge 1 ]; then EXPORTED_OK=1; break; fi
+            sleep 1
+          done
+          echo "OTLP exported GATEWAY_AUTH_DENIED count: ${EXP_CNT:-0}"
+          test "$EXPORTED_OK" = "1"
+          docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml logs otel-collector | grep -q 'GATEWAY_AUTH_DENIED'
       - name: Ephemeral kind cluster Helm install smoke test
         uses: helm/kind-action@v1
         with:

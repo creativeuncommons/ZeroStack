@@ -687,6 +687,43 @@ def build_gateway_from_config_dir(
         except Exception as exc:
             errors.append(f"Invalid ZEROSTACK_OTLP_ENDPOINT {otlp_env_url!r}: {exc}")
 
+    # Validate optional ZEROSTACK_KILLSWITCH_DIR keyring early (pure; creates NO SQLite file on validate_only)
+    ks_dir_env = env_map.get("ZEROSTACK_KILLSWITCH_DIR", "").strip()
+    ks_keyring: Optional[Dict[str, bytes]] = None
+    if killswitch_client is None and ks_dir_env:
+        ks_dir_path = Path(ks_dir_env)
+        ks_json_raw = env_map.get("ZEROSTACK_KILLSWITCH_KEYRING_JSON", "").strip()
+        ks_secret_raw = env_map.get("ZEROSTACK_KILLSWITCH_SECRET", "").strip()
+        ks_kid_raw = env_map.get("ZEROSTACK_KILLSWITCH_KID", "").strip() or "default"
+        try:
+            if ks_json_raw:
+                parsed_kr = json.loads(ks_json_raw)
+                if not isinstance(parsed_kr, dict) or not parsed_kr:
+                    raise ValueError("ZEROSTACK_KILLSWITCH_KEYRING_JSON must be a non-empty JSON object")
+                ks_keyring = {}
+                for k_id, k_val in parsed_kr.items():
+                    if type(k_id) is not str or type(k_val) is not str or not k_val:
+                        raise ValueError("Killswitch keyring entries must map string kid -> non-empty string secret")
+                    ks_keyring[k_id] = k_val.encode("utf-8")
+            elif ks_secret_raw:
+                ks_keyring = {ks_kid_raw: ks_secret_raw.encode("utf-8")}
+            elif (ks_dir_path / "keyring.json").exists():
+                parsed_kr = _load_json(ks_dir_path / "keyring.json")
+                if not parsed_kr:
+                    raise ValueError("keyring.json must be non-empty")
+                ks_keyring = {}
+                for k_id, k_val in parsed_kr.items():
+                    if type(k_id) is not str or type(k_val) is not str or not k_val:
+                        raise ValueError("keyring.json entries must map string kid -> non-empty string secret")
+                    ks_keyring[k_id] = k_val.encode("utf-8")
+            else:
+                raise ValueError(
+                    "ZEROSTACK_KILLSWITCH_DIR requires ZEROSTACK_KILLSWITCH_KEYRING_JSON, "
+                    "ZEROSTACK_KILLSWITCH_SECRET, or <dir>/keyring.json"
+                )
+        except Exception as exc:
+            errors.append(f"Invalid killswitch configuration for ZEROSTACK_KILLSWITCH_DIR={ks_dir_env!r}: {exc}")
+
     if unicodedata.unidata_version != UNICODE_VERSION_EXPECTED:
         warnings.append(
             f"Runtime Unicode version {unicodedata.unidata_version!r} differs from Rust zeroleak-rs pinned table "
@@ -954,15 +991,38 @@ def build_gateway_from_config_dir(
         except Exception as exc:
             warnings.append(f"AuditOutboxV2 auto-init skipped: {exc}")
 
-    # Optional killswitch directory wiring via ZEROSTACK_KILLSWITCH_DIR
+    # Optional killswitch directory wiring via ZEROSTACK_KILLSWITCH_DIR (real keyring + high-water DB + signed envelopes)
     eff_killswitch = killswitch_client
-    ks_dir_env = env_map.get("ZEROSTACK_KILLSWITCH_DIR", "").strip()
     if eff_killswitch is None and ks_dir_env:
         try:
             from killswitch_v2 import KillswitchClient
-            eff_killswitch = KillswitchClient(ks_dir_env)
+            ks_dir_path = Path(ks_dir_env)
+            ks_dir_path.mkdir(parents=True, exist_ok=True)
+            eff_killswitch = KillswitchClient(
+                ks_keyring or {},
+                high_water_db_path=str(ks_dir_path / "ks_high_water.db"),
+                single_coordinator=True,
+            )
+            env_candidates: List[Path] = sorted(ks_dir_path.glob("*.envelope.json"))
+            env_subdir = ks_dir_path / "envelopes"
+            if env_subdir.is_dir():
+                env_candidates.extend(sorted(env_subdir.glob("*.json")))
+            ks_single = ks_dir_path / "killswitch.json"
+            if ks_single.is_file():
+                env_candidates.append(ks_single)
+            for ep in env_candidates:
+                raw_env = _load_json(ep)
+                if {"envelope_version", "alg", "kid", "payload", "sig"}.issubset(raw_env.keys()):
+                    ks_res = eff_killswitch.apply_envelope(raw_env, from_authority_heartbeat=True)
+                    if not getattr(ks_res, "applied", False):
+                        warnings.append(f"Killswitch envelope {ep.name} rejected: {getattr(ks_res, 'reason', '')}")
         except Exception as exc:
             errors.append(f"Failed to initialize KillswitchClient from ZEROSTACK_KILLSWITCH_DIR: {exc}")
+            if eff_killswitch is not None:
+                try:
+                    eff_killswitch.close()
+                except Exception:
+                    pass
             if ledger is not None:
                 try:
                     ledger.close()
@@ -1002,6 +1062,7 @@ def build_gateway_from_config_dir(
         guard_engine=guard_engine,
         killswitch_client=eff_killswitch,
         otlp_exporter=eff_otlp_exporter,
+        audit_outbox=eff_outbox,
         reserve_attempt_fn=reserve_fn,
         token_validator=validator,
         masker=masker,
@@ -1108,6 +1169,12 @@ def serve_gateway(
             except Exception:
                 pass
         server.stop()
+        ks_obj = getattr(dispatcher, "_killswitch", None)
+        if ks_obj is not None and hasattr(ks_obj, "close"):
+            try:
+                ks_obj.close()
+            except Exception:
+                pass
         ledger = getattr(dispatcher, "_ledger", None)
         if ledger is not None:
             try:

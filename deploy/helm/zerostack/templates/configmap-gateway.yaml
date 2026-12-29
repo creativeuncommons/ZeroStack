@@ -13,12 +13,12 @@ data:
     {
       "schema_version": 1,
       "aliases": {
-        "default": "gpt-4o-mini",
-        "claude": "claude-sonnet-4-20250514"
+        "default": {{ .Values.gatewayConfig.openaiModel | default "gpt-4o-mini" | quote }},
+        "claude": {{ .Values.gatewayConfig.anthropicModel | default "claude-sonnet-4-20250514" | quote }}
       },
       "pricing_micro_usd_per_1k": {
-        "gpt-4o-mini": {"input": 150, "output": 600},
-        "claude-sonnet-4-20250514": {"input": 3000, "output": 15000}
+        {{ .Values.gatewayConfig.openaiModel | default "gpt-4o-mini" | quote }}: {"input": 150, "output": 600},
+        {{ .Values.gatewayConfig.anthropicModel | default "claude-sonnet-4-20250514" | quote }}: {"input": 3000, "output": 15000}
       },
       "openai_force_store_false": true
     }
@@ -33,7 +33,7 @@ data:
           "protocol": "openai",
           "endpoint": "/v1/chat/completions",
           "upstream_url": "https://api.openai.com/v1/chat/completions",
-          "model": "gpt-4o-mini",
+          "model": {{ .Values.gatewayConfig.openaiModel | default "gpt-4o-mini" | quote }},
           "region": "us",
           "account_or_project": {{ .Values.gatewayConfig.openaiAccountId | quote }},
           "owner": "platform-security",
@@ -48,7 +48,7 @@ data:
           "protocol": "anthropic",
           "endpoint": "/v1/messages",
           "upstream_url": "https://api.anthropic.com/v1/messages",
-          "model": "claude-sonnet-4-20250514",
+          "model": {{ .Values.gatewayConfig.anthropicModel | default "claude-sonnet-4-20250514" | quote }},
           "region": "us",
           "account_or_project": {{ .Values.gatewayConfig.anthropicAccountId | quote }},
           "owner": "platform-security",

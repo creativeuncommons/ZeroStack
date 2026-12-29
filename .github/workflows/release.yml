@@ -26,7 +26,7 @@ jobs:
         with:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
-      - name: Run full conformance & Sprint B/C/D/E/F test suites
+      - name: Run full conformance & Sprint B/C/D/E/F/G test suites
         shell: bash
         run: |
           PY=$(command -v python3 || command -v python)
@@ -37,6 +37,7 @@ jobs:
           $PY -m unittest discover -s tests -p 'test_sprint_d_closure.py'
           $PY -m unittest discover -s tests -p 'test_sprint_e_production.py'
           $PY -m unittest discover -s tests -p 'test_sprint_f_closure.py'
+          $PY -m unittest discover -s tests -p 'test_sprint_g_closure.py'
       - name: Locked Rust parity tests
         shell: bash
         run: |
@@ -73,7 +74,7 @@ jobs:
           version: v3.16.4
       - name: Install pinned enterprise deps (--require-hashes)
         run: python3 -m pip install --no-cache-dir --require-hashes -r deploy/requirements-enterprise.txt
-      - name: Run 13-battery PG security gauntlet, Helm verification & SBOM check
+      - name: Run 14-battery PG security gauntlet, Helm verification & SBOM check
         env:
           ZEROSTACK_POSTGRES_DSN: "postgresql://zerostack_rel:rel_pg_password_012345@127.0.0.1:5432/zerostack_rel"
         run: |
@@ -182,6 +183,34 @@ jobs:
         with:
           name: rust-bins-${{ matrix.target }}
           path: release-bin/*
+
+  build-containers-rehearsal:
+    name: Multi-Arch Container Build Rehearsal (amd64 + arm64, push=false)
+    needs: [verify-gate, verify-enterprise]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build base (0-dep stdlib) multi-arch image (dry-run)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: base
+          platforms: linux/amd64,linux/arm64
+          push: false
+      - name: Build enterprise (pinned --require-hashes) multi-arch image (dry-run)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: enterprise
+          platforms: linux/amd64,linux/arm64
+          push: false
 
   publish-ghcr:
     name: Publish Multi-Arch Container Images to GHCR

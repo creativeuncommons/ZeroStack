@@ -93,11 +93,18 @@ CREATE TABLE IF NOT EXISTS zs_budget_audit_erasable_payloads (
   erased_at_ms BIGINT
 );
 
+CREATE INDEX IF NOT EXISTS idx_zs_budget_audit_chain_events_export
+  ON zs_budget_audit_chain_events (export_state, next_attempt_at_ms, claim_expires_at_ms);
+
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   zs_budget_scopes,
   zs_budget_reservations,
   zs_budget_nonces,
-  zs_budget_audit_intents,
-  zs_budget_audit_chain_events,
   zs_budget_audit_erasable_payloads
+TO :"app_user";
+
+-- Append-only audit tables: runtime role CANNOT DELETE chain events or audit intents.
+GRANT SELECT, INSERT, UPDATE ON
+  zs_budget_audit_chain_events,
+  zs_budget_audit_intents
 TO :"app_user";

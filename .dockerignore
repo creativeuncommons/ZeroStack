@@ -1,24 +1,45 @@
 # ZeroStack Docker build context exclusions (prevents baking secrets, DBs, and dev trees into images)
+# Both root-anchored and recursive (**/) forms are included so nested deploy/.env,
+# deploy/config/*, and **/*.pem are never copied into image layers via COPY . /app/.
 .git
 **/.git
 .github
 .env
+**/.env
 .env.*
+**/.env.*
 *.env
+**/*.env
 *.pem
+**/*.pem
 *.key
+**/*.key
+*.p12
+**/*.p12
+*.pfx
+**/*.pfx
 *.db
+**/*.db
 *.db-wal
+**/*.db-wal
 *.db-shm
+**/*.db-shm
 *.sqlite
+**/*.sqlite
 *.sqlite3
+**/*.sqlite3
 state/
+**/state/
 zerostack-config/
+**/zerostack-config/
 config/
+deploy/config/
 **/target/
 **/__pycache__/
 *.py[cod]
+**/*.py[cod]
 *.egg-info/
+**/*.egg-info/
 .pytest_cache/
 .mypy_cache/
 .venv/
@@ -31,4 +52,6 @@ examples/
 docs/
 sbom/
 *.log
+**/*.log
 .DS_Store
+**/.DS_Store

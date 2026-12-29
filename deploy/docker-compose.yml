@@ -43,6 +43,8 @@ services:
       ZEROSTACK_POSTGRES_USER: "${ZEROSTACK_APP_USER:-zerostack_app}"
       ZEROSTACK_POSTGRES_PASSWORD: "${ZEROSTACK_APP_PASSWORD:?ZEROSTACK_APP_PASSWORD is required}"
       ZEROSTACK_POSTGRES_SSLMODE: "${ZEROSTACK_POSTGRES_SSLMODE:-prefer}"
+      # Loopback OTel sidecar (otel-collector shares zerostack-gateway netns below)
+      ZEROSTACK_OTLP_ENDPOINT: "${ZEROSTACK_OTLP_ENDPOINT:-http://127.0.0.1:4318}"
       # Optional native cloud provider credentials (only set for providers enabled in retention_policy.json)
       AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID:-}"
       AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY:-}"
@@ -100,13 +102,15 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # Share gateway netns so OTLP/HTTP stays strictly on loopback 127.0.0.1:4318.
+    # Docker Compose forbids combining `network_mode` with `networks:`.
+    network_mode: "service:zerostack-gateway"
+    depends_on:
+      zerostack-gateway:
+        condition: service_started
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
       - ../configs/otel-collector-compose.yaml:/etc/otelcol/config.yaml:ro
-    networks:
-      - zerostack-internal
-      # Uncomment to forward OTLP telemetry to an external SIEM / observability backend:
-      # - zerostack-egress
 
 volumes:
   zerostack-state:

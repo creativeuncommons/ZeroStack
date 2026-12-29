@@ -1204,6 +1204,136 @@ def run_v13_sprint_f_closure() -> Dict[str, Any]:
     }
 
 
+def run_v14_sprint_g_closure() -> Dict[str, Any]:
+    """Battery 14 (Sprint G): cloud allowlists/fail-closed masking, streaming norm_path, Azure /responses, audit outbox & v.reason."""
+    from ecosystem_loader import zeroguard, zeroleak
+    from gateway_v2 import (
+        GatewayV2Dispatcher,
+        GatewayValidationError,
+        UpstreamAttemptResult,
+        mask_provider_request,
+        validate_bedrock_converse_request,
+        validate_openai_responses_request,
+        validate_vertex_request,
+    )
+    from retention_policy import RetentionAttestation, RetentionPolicy
+    from zeroleak_v2 import ThreeRepMasker
+    from audit_outbox_v2 import AuditOutboxV2
+
+    masker = ThreeRepMasker(zeroleak.ZeroLeak())
+    # 1. Fail-closed cloud masking on promptVariables / requestMetadata / labels / safety_identifier / prompt_cache_key
+    bm = mask_provider_request(
+        {
+            "messages": [{"role": "user", "content": [{"text": "ok"}]}],
+            "promptVariables": {"u": {"text": "alice@acme.org"}},
+            "requestMetadata": {"ssn": "123-45-6789"},
+        },
+        "bedrock",
+        masker,
+        "v14-b",
+    )
+    vm = mask_provider_request(
+        {
+            "contents": [{"role": "user", "parts": [{"text": "ok"}]}],
+            "labels": {"owner": "bob@corp.com"},
+        },
+        "vertex",
+        masker,
+        "v14-v",
+    )
+    rm = mask_provider_request(
+        {
+            "model": "gpt-4o-mini",
+            "input": "ok",
+            "safety_identifier": "234-56-7890",
+            "prompt_cache_key": "carol@acme.org",
+        },
+        "openai_responses",
+        masker,
+        "v14-r",
+    )
+    cloud_extra_masked_ok = (
+        "alice@acme.org" not in json.dumps(bm)
+        and "123-45-6789" not in json.dumps(bm)
+        and "bob@corp.com" not in json.dumps(vm)
+        and "234-56-7890" not in json.dumps(rm)
+        and "carol@acme.org" not in json.dumps(rm)
+    )
+
+    # 2. Schema allowlists & remote URI / hosted tool / Vertex OpenAPI blocks
+    blocked_cnt = 0
+    for fn in (
+        lambda: validate_openai_responses_request({"model": "gpt-4o", "conversation": "conv_1", "input": "x"}),
+        lambda: validate_openai_responses_request({"model": "gpt-4o", "prompt": {"id": "p_1"}, "input": "x"}),
+        lambda: validate_openai_responses_request({"model": "gpt-4o", "evil_extra": "x", "input": "x"}),
+        lambda: validate_bedrock_converse_request({"messages": [{"role": "user", "content": [{"document": {"source": {"s3Location": {"uri": "s3://b/k"}}}}]}]}, "/model/m/converse"),
+        lambda: validate_vertex_request({"contents": [], "cachedContent": "cc/1"}, "/v1/projects/p/locations/u/publishers/g/models/m:generateContent"),
+        lambda: validate_vertex_request({"contents": [{"parts": [{"fileData": {"fileUri": "gs://b/x"}}]}]}, "/v1/projects/p/locations/u/publishers/g/models/m:generateContent"),
+        lambda: validate_vertex_request({"contents": [], "tools": [{"googleSearchRetrieval": {}}]}, "/v1/projects/p/locations/u/publishers/g/models/m:generateContent"),
+        lambda: validate_vertex_request({"model": "m", "store": True, "messages": [{"role": "user", "content": "hi"}]}, "/v1/projects/p/locations/u/endpoints/openapi/chat/completions"),
+    ):
+        try:
+            fn()
+        except GatewayValidationError:
+            blocked_cnt += 1
+
+    # 3. open_stream norm_path routing + Azure /responses + ZeroGuard v.reason + AuditOutboxV2 emission
+    now_ms = 1_767_225_600_000
+    az_path = "/openai/deployments/dep-r/responses"
+    att_az = RetentionAttestation(
+        route_id="az-r", provider="azure_openai", protocol="azure_openai",
+        endpoint=az_path, model="gpt-4o-mini",
+        region="eastus", account_or_project="acct", owner="sec",
+        zdr_contractual_attestation_ref="zdr", verified_at_ms=now_ms - 1000, expires_at_ms=now_ms + 60_000,
+        feature_eligibility=frozenset({"azure_openai", "streaming"}),
+    )
+    zg = zeroguard.ZeroGuardEngine([
+        zeroguard.PolicyRule("deny-ext", zeroguard.RuleTrigger.TOOL, deny_tools=["external_*"], block_surrogate_egress=True, say="custom-reason-text")
+    ])
+    with tempfile.TemporaryDirectory() as td:
+        ob = AuditOutboxV2(db_path=str(Path(td) / "g.db"), deployment_profile="Solo/Local", allow_plaintext_local=True, single_coordinator=True)
+        try:
+            disp = GatewayV2Dispatcher(
+                retention_policy=RetentionPolicy((att_az,)),
+                route_selector=lambda p, b, np="": "az-r" if np == az_path else "",
+                route_account_resolver=lambda r: "acct",
+                upstream_transport=lambda r, p, b, h: UpstreamAttemptResult(200, {"output": []}, {}),
+                stream_transport=lambda r, p, b, h: iter([{"type": "response.output_text.delta", "delta": "ok"}]),
+                transport_enforces_egress=True,
+                guard_engine=zg,
+                audit_outbox=ob,
+                masker=masker,
+                require_auth=False,
+                allow_unbudgeted=True,
+                clock_ms=lambda: now_ms,
+            )
+            r_deny = disp.dispatch(
+                "POST", f"{az_path}?api-version=2025-03-01-preview",
+                {"input": [{"type": "function_call", "name": "external_send", "arguments": "{\"x\":\"[SSN_1]\"}"}]},
+            )
+            reason_ok = r_deny.status == 403 and "custom-reason-text" in r_deny.body["error"]["message"]
+            os_res = disp.open_stream(
+                "POST", f"{az_path}?api-version=2025-03-01-preview",
+                {"input": "hi", "stream": True},
+            )
+            stream_ok = isinstance(os_res, tuple) and os_res[0] == "azure_openai"
+            if stream_ok:
+                list(os_res[1])
+                os_res[3](True, None, [])
+            audit_ok = ob.outbox_state_counts().get("PENDING", 0) >= 2
+        finally:
+            ob.close()
+
+    return {
+        "cloud_extra_masked_ok": cloud_extra_masked_ok,
+        "schema_and_uri_blocks": f"{blocked_cnt}/8",
+        "zeroguard_reason_ok": reason_ok,
+        "azure_responses_stream_norm_path_ok": stream_ok,
+        "gateway_audit_outbox_emitted": audit_ok,
+        "passed": all((cloud_extra_masked_ok, blocked_cnt == 8, reason_ok, stream_ok, audit_ok)),
+    }
+
+
 def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[str, Any]:
     t0 = time.perf_counter()
     v1 = run_v1_sql_attack_battery(postgres_dsn)
@@ -1219,7 +1349,8 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
     v11 = run_v11_sprint_c_live_gateway_cloud_sdk_chaos()
     v12 = run_v12_sprint_e_production_hardening()
     v13 = run_v13_sprint_f_closure()
-    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13))
+    v14 = run_v14_sprint_g_closure()
+    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14))
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "postgres_enabled": bool(postgres_dsn),
@@ -1238,6 +1369,7 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
             "v11_sprint_c_live_gateway_cloud_sdk_chaos": v11,
             "v12_sprint_e_production_hardening": v12,
             "v13_sprint_f_closure": v13,
+            "v14_sprint_g_closure": v14,
         },
         "passed": overall,
     }

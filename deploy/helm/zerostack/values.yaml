@@ -58,7 +58,9 @@ budgetPolicy:
 gatewayConfig:
   tenantId: "${TENANT_ID}"
   openaiAccountId: "${OPENAI_ACCOUNT_ID}"
+  openaiModel: "gpt-4o-mini"
   anthropicAccountId: ""
+  anthropicModel: "claude-sonnet-4-20250514"
   zdrAttestationRef: "${ZDR_ATTESTATION_REF}"
   # REQUIRED: explicit epoch-millisecond timestamps of your own ZDR verification & expiry (no pre-filled defaults).
   verifiedAtMs: ""
