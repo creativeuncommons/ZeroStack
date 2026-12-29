@@ -1,6 +1,6 @@
 # ZeroStack: Zero-Dependency Autonomous Agent Runtime, Policy Firewall & Inference Gateway
 
-> **ZeroStack `v2.1.0` GA (Gates `G0`–`G5` + Sprints A–G):** Production enterprise control plane packaged as a **single self-contained `creativeuncommons-zerostack` wheel** with **0 third-party Python runtime dependencies in core** (optional `[enterprise]` extra pinned with SHA-256 hashes in `deploy/requirements-enterprise.txt` for `cryptography==51.0.1` + `psycopg==3.3.11` / `psycopg-pool==3.3.4`; Rust crates use locked dependencies; offline CycloneDX 1.5 & SPDX 2.3 SBOMs in `sbom/zerostack-v2.1.0.{cdx,spdx}.json`). Ships **native AWS Bedrock SigV4 + refreshable `AWSCredentialsProvider` + binary event-stream**, **Azure OpenAI (ZDR `store=False` + `/responses` + `[DONE]` + Entra bearer)**, **Google Vertex AI OAuth2 (routed via `egress_adapter` + OpenAPI ZDR validation)**, **strict cloud/Responses schema allowlists & fail-closed recursive PII masking**, **Okta/Entra JWKS (`stale_grace_s` fail-closed, `use`/`alg` filter)**, **bounded pooled PostgreSQL `BudgetLedgerV2`**, **live `ZeroGuardEngine` + `KillswitchClient` (`ZEROSTACK_KILLSWITCH_DIR` keyring/envelope loader) + `AuditOutboxV2`/`OutboxOTLPRelay` loopback sidecar enforcement**, **true incremental chunked SSE streaming with path-aware routing & stateful split-chunk unmasking across all cloud protocols**, **multi-arch GHCR images** (`ghcr.io/creativeuncommons/zerostack:v2.1.0` & `:v2.1.0-enterprise`), **5-target prebuilt Rust binaries**, and context-aware read-only `EnterpriseSQLConnector` (`93/93` SQLi blocked + Snowflake HTTP `202` polling). See [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md) for exact CI-tested vs customer-acceptance status.
+> **ZeroStack `v2.1.0` GA (Gates `G0`–`G5` + Sprints A–H):** Production enterprise control plane packaged as a **single self-contained `creativeuncommons-zerostack` wheel** with **0 third-party Python runtime dependencies in core** (optional `[enterprise]` extra pinned with SHA-256 hashes in `deploy/requirements-enterprise.txt` for `cryptography==51.0.1` + `psycopg==3.3.11` / `psycopg-pool==3.3.4`; Rust crates use locked dependencies; offline CycloneDX 1.5 & SPDX 2.3 SBOMs in `sbom/zerostack-v2.1.0.{cdx,spdx}.json`). Ships **native AWS Bedrock SigV4 + refreshable `AWSCredentialsProvider` + binary event-stream**, **Azure OpenAI (ZDR `store=False` + `/responses` + `[DONE]` + Entra bearer)**, **Google Vertex AI OAuth2 (routed via `egress_adapter` + OpenAPI ZDR validation)**, **positive cloud/Responses schema allowlists, raw-media/leading-space-URL blocking & strict buffered JSON `tool_arg` unmasking**, **Okta/Entra JWKS (`stale_grace_s` fail-closed, `use`/`alg` filter)**, **bounded pooled PostgreSQL `BudgetLedgerV2`**, **live `ZeroGuardEngine` (incl. post-masking surrogate checks) + `KillswitchClient` (`KillswitchDirPoller` hot-reload daemon + `ks_res.accepted` validation) + `AuditOutboxV2`/`OutboxOTLPRelay` loopback sidecar enforcement**, **true incremental chunked SSE streaming with path-aware routing, `finalize()` flush & stateful split-chunk unmasking across all cloud protocols**, **multi-arch GHCR images** (`ghcr.io/creativeuncommons/zerostack:v2.1.0` & `:v2.1.0-enterprise`), **5-target prebuilt Rust binaries**, and context-aware read-only `EnterpriseSQLConnector` (`93/93` SQLi blocked + Snowflake HTTP `202` polling). See [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md) for exact CI-tested vs customer-acceptance status.
 
 [![ZeroStack CI](https://github.com/creativeuncommons/ZeroStack/actions/workflows/ci.yml/badge.svg)](https://github.com/creativeuncommons/ZeroStack/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-APACHE)
@@ -103,7 +103,7 @@ Common 2-package pairings: **`ZeroLeak` + `ZeroGuard`** (masked prompts + surrog
 ## 🏛️ Core Architectural Invariants
 
 - **Zero 3rd-Party Dependencies**: All six Python cores rely strictly on the Python standard library (`sqlite3`, `json`, `hashlib`, `urllib`, `dataclasses`, `time`, `pathlib`, `uuid`, `ast`, `re`, `bisect`, `shlex`, `fnmatch`).
-- **6-Engine Orchestration Overhead Budget (< 5.0 ms Tier 1 In-Process SLA)**: Measured `0.920 ms p50` / `1.296 ms p95` / `2.916 ms p99` in-process across `AgentTrace` + `ZeroLoop` + `ZeroLeak` + `ZeroGuard` + `HyperGate` + `ZeroMCP` (note: live loopback HTTP gateway roundtrips measure `9.47 ms p50` Linux T4 / `16.97 ms p50` darwin; see Tier 4 table below).
+- **6-Engine Orchestration Overhead Budget (< 5.0 ms Tier 1 In-Process SLA)**: Measured `0.782 ms p50` / `1.080 ms p95` / `2.631 ms p99` in-process across `AgentTrace` + `ZeroLoop` + `ZeroLeak` + `ZeroGuard` + `HyperGate` + `ZeroMCP` (note: live loopback HTTP gateway roundtrips measure `9.077 ms p50` Linux T4 / `13.984 ms p50` darwin; see Tier 4 table below).
 - **Zero Data Leakage & Surrogate Egress Defense**: Sensitive credentials never touch disk WAL logs, and `ZeroGuard` prevents masked surrogates (`[SSN_1]`) from leaving via external egress tools.
 - **Deterministic Crash Recovery & Auditability**: `ZeroLoop` recovers mid-loop process kills without duplicate side-effects while `ZeroGuard` maintains a tamper-evident SHA-256 policy audit chain.
 - **3-Tier Concurrency & Storage Architecture**: Tier 1 async WAL + `?mode=ro` + PID/hex sharding (`ZEROSTACK_SHARD_BY_PID=1`), Tier 2 Litestream/LiteFS/DuckDB, Tier 3 PEP-249 Postgres adapters.
@@ -152,24 +152,24 @@ ZeroStack/
 
 ## 📊 Measured `v2.1.0` Performance Benchmarks (`p50 / p90 / p95 / p99`)
 
-### 1. Local `darwin arm64` (Python `3.12.2`, 12 CPUs, `git_sha=60ada90`, `git_dirty=false`) — 4-Tier SLA Suite ([`V2_SLA_BENCHMARK_REPORT.md`](benchmarks/V2_SLA_BENCHMARK_REPORT.md))
+### 1. Local `darwin arm64` (Python `3.12.2`, 12 CPUs, `git_sha=2cd6476`, `git_dirty=false`) — 4-Tier SLA Suite ([`V2_SLA_BENCHMARK_REPORT.md`](benchmarks/V2_SLA_BENCHMARK_REPORT.md))
 
 | Tier / Operation | Category | N | p50 | p90 | p95 | p99 | Throughput / Status |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :---: |
-| **Tier 1: Composite 6-Engine Turn (500 tools)** | In-process + WAL | 400 | **0.543 ms** | **0.684 ms** | **0.763 ms** | **1.485 ms** | **PASS** (`< 5.0 ms` SLA) |
-| **Full `zerostack-check` Composite (1,000 iters)** | 6-Engine Suite | 1000 | **0.920 ms** | — | **1.296 ms** | **2.916 ms** | **PASS** (`< 5.0 ms` SLA) |
-| `validate_readonly_sql` | Local (RAM) | 1000 | **0.0149 ms** | **0.0160 ms** | **0.0187 ms** | **0.0282 ms** | **PASS** |
-| `KillswitchClient.check` | Local (RAM) | 1000 | **0.0015 ms** | **0.0017 ms** | **0.0019 ms** | **0.0034 ms** | **PASS** |
-| `verify_webhook_signature` | Local (RAM) | 1000 | **0.0029 ms** | **0.0030 ms** | **0.0030 ms** | **0.0068 ms** | **PASS** |
-| `ThreeRepMasker.mask` | Local (RAM) | 1000 | **0.0715 ms** | **0.0828 ms** | **0.0914 ms** | **0.1508 ms** | **PASS** |
-| `BudgetLedgerV2` (3 `FULL` fsync TX) | Disk (SQLite) | 100 | **12.931 ms** | **14.974 ms** | **15.029 ms** | **15.944 ms** | **PASS** |
-| `AuditOutboxV2.append_in_tx` (1 `FULL` fsync TX) | Disk (SQLite) | 100 | **4.963 ms** | **5.144 ms** | **5.161 ms** | **6.124 ms** | **PASS** |
-| Tier 3: Local Enforcement (`32w`) | Saturated RAM | 4096 | **0.0155 ms** | **0.0164 ms** | **0.0185 ms** | **0.0292 ms** | **60,209.5 ops/s** (`0` err) |
-| Tier 3: SQLite WAL Budget (`8w`, coord) | Disk (`FULL`) | 256 | **72.725 ms** | **208.853 ms** | **289.008 ms** | **454.955 ms** | **74.5 ops/s** (`0` err) |
-| Tier 4: Live HTTP `POST /v1/chat/completions` | Loopback Auth+Mask+Budget | 120 | **16.968 ms** | **18.193 ms** | **18.715 ms** | **19.823 ms** | **PASS** (`0` err) |
-| Tier 4: Chunked SSE TTFT (1st chunk) | Loopback Streaming | 120 | **14.850 ms** | **17.412 ms** | **18.394 ms** | **20.164 ms** | **PASS** (`0` err) |
-| Tier 4: Concurrent HTTP (`32w`) | Burst Loopback | 320 | **408.121 ms** | — | **643.303 ms** | **849.126 ms** | **73.0 req/s** (`320/320`) |
-| Tier 4: Concurrent SSE (`32w`) | Burst Streaming | 160 | **415.997 ms** | — | **833.261 ms** | **965.295 ms** | **56.1 streams/s** (`0` err) |
+| **Tier 1: Composite 6-Engine Turn (500 tools)** | In-process + WAL | 400 | **0.521 ms** | **0.606 ms** | **0.661 ms** | **1.531 ms** | **PASS** (`< 5.0 ms` SLA) |
+| **Full `zerostack-check` Composite (1,000 iters)** | 6-Engine Suite | 1000 | **0.782 ms** | — | **1.080 ms** | **2.631 ms** | **PASS** (`< 5.0 ms` SLA) |
+| `validate_readonly_sql` | Local (RAM) | 1000 | **0.0150 ms** | **0.0156 ms** | **0.0161 ms** | **0.0246 ms** | **PASS** |
+| `KillswitchClient.check` | Local (RAM) | 1000 | **0.0016 ms** | **0.0016 ms** | **0.0017 ms** | **0.0056 ms** | **PASS** |
+| `verify_webhook_signature` | Local (RAM) | 1000 | **0.0030 ms** | **0.0031 ms** | **0.0032 ms** | **0.0052 ms** | **PASS** |
+| `ThreeRepMasker.mask` | Local (RAM) | 1000 | **0.0707 ms** | **0.0799 ms** | **0.0890 ms** | **0.1269 ms** | **PASS** |
+| `BudgetLedgerV2` (3 `FULL` fsync TX) | Disk (SQLite) | 100 | **11.954 ms** | **12.927 ms** | **12.995 ms** | **13.916 ms** | **PASS** |
+| `AuditOutboxV2.append_in_tx` (1 `FULL` fsync TX) | Disk (SQLite) | 100 | **4.063 ms** | **5.027 ms** | **5.085 ms** | **7.681 ms** | **PASS** |
+| Tier 3: Local Enforcement (`32w`) | Saturated RAM | 4096 | **0.0154 ms** | **0.0159 ms** | **0.0165 ms** | **0.0223 ms** | **61,997.0 ops/s** (`0` err) |
+| Tier 3: SQLite WAL Budget (`8w`, coord) | Disk (`FULL`) | 256 | **12.030 ms** | **13.239 ms** | **18.977 ms** | **1919.606 ms** | **81.0 ops/s** (`0` err) |
+| Tier 4: Live HTTP `POST /v1/chat/completions` | Loopback Auth+Mask+Budget | 200 | **13.984 ms** | **14.155 ms** | **14.212 ms** | **17.977 ms** | **PASS** (`0` err) |
+| Tier 4: Chunked SSE TTFT (1st chunk) | Loopback Streaming | 120 | **12.928 ms** | **13.891 ms** | **14.761 ms** | **21.969 ms** | **PASS** (`0` err) |
+| Tier 4: Concurrent HTTP (`32w`) | Burst Loopback | 320 | **405.280 ms** | **513.021 ms** | **542.295 ms** | **630.139 ms** | **77.3 req/s** (`320/320`) |
+| Tier 4: Concurrent SSE (`32w`) | Burst Streaming | 160 | **335.327 ms** | **493.848 ms** | **575.942 ms** | **665.322 ms** | **80.3 streams/s** (`0` err) |
 
 ### 2. Linux `x86_64` NVIDIA T4 + Real PostgreSQL (`Python 3.13.18`, 2 vCPUs) — ([`V2_SLA_POSTGRES_REPORT.md`](benchmarks/V2_SLA_POSTGRES_REPORT.md))
 
@@ -177,7 +177,7 @@ See [benchmarks/V2_SLA_POSTGRES_REPORT.md](benchmarks/V2_SLA_POSTGRES_REPORT.md)
 
 ### 3. Live 7-Axis Production Gauntlet (`Linux x86_64`, `NVIDIA T4`, `qwen2.5:3b`, Real `PostgreSQL`, Native Linux Rust)
 
-See [benchmarks/GAUNTLET_REPORT.md](benchmarks/GAUNTLET_REPORT.md), [benchmarks/gauntlet_receipt.json](benchmarks/gauntlet_receipt.json), and anonymized [benchmarks/live_llm_transcript_hashes.jsonl](benchmarks/live_llm_transcript_hashes.jsonl) for the latest clean-SHA 7-axis qualification run (`32`-process sustained soak, `8/8` `SIGKILL` recovery, `40` adversarial red-team prompts, HyperGate unpruned-vs-pruned scale comparison, warm-vs-cold Axis 5 middleware & signed A/B delta, real PostgreSQL MVCC contention, and `14/14` Axis 7 security batteries).
+See [benchmarks/GAUNTLET_REPORT.md](benchmarks/GAUNTLET_REPORT.md), [benchmarks/gauntlet_receipt.json](benchmarks/gauntlet_receipt.json), and anonymized [benchmarks/live_llm_transcript_hashes.jsonl](benchmarks/live_llm_transcript_hashes.jsonl) for the latest clean-SHA 7-axis qualification run (`32`-process sustained soak, `8/8` `SIGKILL` recovery, `40` adversarial red-team prompts, HyperGate unpruned-vs-pruned scale comparison, warm-vs-cold Axis 5 middleware & signed A/B delta, real PostgreSQL MVCC contention, and `15/15` Axis 7 security batteries).
 
 ```bash
 # Reproduce offline against ephemeral loopback stub (0 external cost) or point --base-url / --postgres-dsn at live services
