@@ -380,21 +380,27 @@ class TestSprintKClosure(unittest.TestCase):
             )
             self.assertTrue(vres.ready, f"Gateway failed validation: {vres.errors}")
             self.assertIsNotNone(disp_k)
-            tok_k = disp_k.request_accounting_hooks["reserve"]({"max_tokens": 100}, route_id, None)
-            self.assertTrue(tok_k)
-            disp_k.request_accounting_hooks["dispatch"](tok_k, route_id, None)
-            disp_k.request_accounting_hooks["settle"](
-                tok_k,
-                {"usage": {"prompt_tokens": 1000, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 2000, "completion_tokens": 1000}},
-                route_id,
-            )
-            # Expected = (1000*1000 + 1000*1250 + 2000*100 + 1000*4000 + 999)//1000 = 6450 micro-USD
-            # (Default 2x/1x would charge 1000+2000+2000+4000 = 9000 micro-USD)
-            chk_l = BudgetLedgerV2(str(bdb), single_coordinator=True)
             try:
-                self.assertEqual(chk_l.get_scope_balance("org", "default")["committed_micro_usd"], 6450)
+                tok_k = disp_k.request_accounting_hooks["reserve"]({"max_tokens": 100}, route_id, None)
+                self.assertTrue(tok_k)
+                disp_k.request_accounting_hooks["dispatch"](tok_k, route_id, None)
+                disp_k.request_accounting_hooks["settle"](
+                    tok_k,
+                    {"usage": {"prompt_tokens": 1000, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 2000, "completion_tokens": 1000}},
+                    route_id,
+                )
+                # Expected = (1000*1000 + 1000*1250 + 2000*100 + 1000*4000 + 999)//1000 = 6450 micro-USD
+                # (Default 2x/1x would charge 1000+2000+2000+4000 = 9000 micro-USD)
+                chk_l = BudgetLedgerV2(str(bdb), single_coordinator=True)
+                try:
+                    self.assertEqual(chk_l.get_scope_balance("org", "default")["committed_micro_usd"], 6450)
+                finally:
+                    chk_l.close()
             finally:
-                chk_l.close()
+                for attr in ("_ledger", "_audit_outbox"):
+                    h = getattr(disp_k, attr, None)
+                    if h is not None and hasattr(h, "close"):
+                        h.close()
 
         # J-04 / F-10 complete proof: MCP response.mcp_call_arguments.delta/.done & Vertex snake_case function_call unmask
         zl = zeroleak.ZeroLeak()

@@ -9,7 +9,7 @@ Explicit separation between **CI-tested live**, **protocol-fixture / unit tested
 | Platform / Runtime | Status | Evidence |
 | :--- | :---: | :--- |
 | **Ubuntu Linux `x86_64` (Python 3.10–3.13)** | **CI-Tested Live** | GitHub Actions `conformance-audit` + `enterprise-integration` (real PG 16 + `--require-hashes`) + `docker-and-helm` (`kind` Helm install) |
-| **Linux `x86_64` + NVIDIA T4 + Real PostgreSQL** | **Gauntlet-Tested Live** | Clean-SHA Colab T4 7-axis gauntlet (`6c7f88c`, `soak=182.59s`, `17/17` security batteries, `pool_max_size=32`, concurrent HTTP/SSE, `ZEROSTACK_GAUNTLET_REMOTE_RC=0`) |
+| **Linux `x86_64` + NVIDIA T4 + Real PostgreSQL** | **Gauntlet-Tested Live** | Clean-SHA Colab T4 7-axis gauntlet (`4a97fd8`, `soak=181.76s`, `18/18` security batteries, `pool_max_size=32`, concurrent HTTP/SSE, `overall_passed=true`, `exit_code=0`) |
 | **Windows `x86_64` (Python 3.10–3.12)** | **CI-Tested Live** | GitHub Actions `ZeroGuard`, `ZeroLeak`, `ZeroLoop`, `ZeroStack` (incl. `msvcrt` lock & symlink-safe `ASTCodeGraph`) |
 | **macOS `arm64` (Python 3.12)** | **Locally Verified + CI Matrix** | Local 1,000-iter benchmark + 4-tier SLA + `zerostack-check`; GitHub Actions `macos-latest` matrix configured |
 | **Linux `aarch64` (`arm64`)** | **Release Build + Smoke** | `release.yml` native `ubuntu-24.04-arm` binary build/smoke + multi-arch GHCR `linux/arm64` |
