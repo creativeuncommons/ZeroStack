@@ -62,7 +62,7 @@ gatewayConfig:
   openaiInputMicroUsdPer1k: ""
   openaiOutputMicroUsdPer1k: ""
   anthropicAccountId: ""
-  anthropicModel: "claude-sonnet-4-20250514"
+  anthropicModel: "claude-sonnet-4-5-20250929"
   anthropicInputMicroUsdPer1k: ""
   anthropicOutputMicroUsdPer1k: ""
   zdrAttestationRef: "${ZDR_ATTESTATION_REF}"

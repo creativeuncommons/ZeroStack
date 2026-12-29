@@ -14,10 +14,10 @@
   {{- if ne (toString .Values.gatewayConfig.openaiInputMicroUsdPer1k) "" }}{{ $oaIn = int .Values.gatewayConfig.openaiInputMicroUsdPer1k }}{{ end -}}
   {{- if ne (toString .Values.gatewayConfig.openaiOutputMicroUsdPer1k) "" }}{{ $oaOut = int .Values.gatewayConfig.openaiOutputMicroUsdPer1k }}{{ end -}}
 {{- end -}}
-{{- $anModel := .Values.gatewayConfig.anthropicModel | default "claude-sonnet-4-20250514" -}}
+{{- $anModel := .Values.gatewayConfig.anthropicModel | default "claude-sonnet-4-5-20250929" -}}
 {{- $anIn := 3000 -}}
 {{- $anOut := 15000 -}}
-{{- if ne $anModel "claude-sonnet-4-20250514" -}}
+{{- if ne $anModel "claude-sonnet-4-5-20250929" -}}
   {{- if or (eq (toString .Values.gatewayConfig.anthropicInputMicroUsdPer1k) "") (eq (toString .Values.gatewayConfig.anthropicOutputMicroUsdPer1k) "") -}}
     {{- fail "Overriding gatewayConfig.anthropicModel requires explicit gatewayConfig.anthropicInputMicroUsdPer1k and gatewayConfig.anthropicOutputMicroUsdPer1k" -}}
   {{- end -}}
@@ -74,7 +74,7 @@ data:
           "protocol": "anthropic",
           "endpoint": "/v1/messages",
           "upstream_url": "https://api.anthropic.com/v1/messages",
-          "model": {{ .Values.gatewayConfig.anthropicModel | default "claude-sonnet-4-20250514" | quote }},
+          "model": {{ .Values.gatewayConfig.anthropicModel | default "claude-sonnet-4-5-20250929" | quote }},
           "region": "us",
           "account_or_project": {{ .Values.gatewayConfig.anthropicAccountId | quote }},
           "owner": "platform-security",

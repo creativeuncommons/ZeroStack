@@ -209,10 +209,17 @@ def compute_usage_micro_usd(
     cache_write_tok = 0
     cache_read_tok = 0
     saw_terminal = False
+    saw_anthropic_start = False
+    saw_anthropic_terminal = False
 
     def _check_terminal(ev: Mapping[str, Any]) -> None:
-        nonlocal saw_terminal
-        if ev.get("type") in ("message_stop", "response.completed", "messageStop"):
+        nonlocal saw_terminal, saw_anthropic_start, saw_anthropic_terminal
+        ev_type = ev.get("type")
+        if ev_type == "message_start":
+            saw_anthropic_start = True
+        elif ev_type in ("message_delta", "message_stop"):
+            saw_anthropic_terminal = True
+        if ev_type in ("message_stop", "response.completed", "messageStop"):
             saw_terminal = True
             return
         if ev.get("finish_reason") or ev.get("finishReason") or ev.get("stop_reason") or ev.get("stopReason"):
@@ -270,8 +277,12 @@ def compute_usage_micro_usd(
 
     if in_tok == 0 and out_tok == 0 and cache_write_tok == 0 and cache_read_tok == 0:
         return max(1, int(fallback_micro_usd))
-    # Interrupted stream carrying only early input tokens (e.g. Anthropic message_start)
-    # without output tokens or a terminal stop event falls back to the full reserved ceiling.
+    # Interrupted Anthropic stream after message_start (even with small nonzero output_tokens)
+    # without message_delta/message_stop falls back to the full reserved ceiling.
+    if isinstance(payload_or_events, (list, tuple)) and saw_anthropic_start and not saw_anthropic_terminal:
+        return max(1, int(fallback_micro_usd))
+    # Interrupted stream carrying only early input tokens without output tokens or a terminal
+    # stop event falls back to the full reserved ceiling.
     if isinstance(payload_or_events, (list, tuple)) and out_tok == 0 and not saw_terminal:
         return max(1, int(fallback_micro_usd))
     in_rate = max(1, int(pricing.get("input", _DEFAULT_PRICING["input"])))

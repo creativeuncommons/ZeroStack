@@ -245,10 +245,10 @@ Roll out new security rules safely without halting engineering velocity:
    ZeroLoop maintains a continuous SHA-256 hash linked event chain (`hash = SHA256(prev_hash + event_data)`). Any tampering with past events invalidates the chain receipt.
 3. **Multi-Tenant State Isolation**:
    Mismatched `session_id` or `trace_id` lookups fail closed. Under high concurrency (25+ threads), workers cannot access or unmask another tenant's vault.
-4. **Sub-5ms End-to-End Latency SLA**:
-   Across 1,000 iterations, the composite orchestration overhead measures **0.734 ms (p50)** and **0.985 ms (p95)** (`AgentTrace` span overhead: **21.7 μs p50 / 36.6 μs p95 / 73.9 μs p99**), operating with a >5.0x headroom margin beneath the strict 5.0 ms ceiling.
+4. **Sub-5ms Tier-1 In-Process Latency SLA**:
+   Across 1,000 iterations, the composite orchestration overhead measures **0.734 ms (p50)** and **0.985 ms (p95)** (`AgentTrace` span overhead: **21.7 μs p50 / 36.6 μs p95 / 73.9 μs p99**), operating with a >5.0x headroom margin beneath the strict 5.0 ms Tier-1 in-process ceiling. (Live loopback HTTP gateway roundtrips measure `7.5–14.1 ms p50`; see `README.md` for full PostgreSQL and gateway latency tables.)
 5. **Air-Gapped Network Isolation**:
-   ZeroStack makes zero network socket calls during initialization or execution. It is architecturally isolated for offline VPCs, classified networks, and sovereign cloud environments.
+   In core library mode (offline/in-process), ZeroStack makes zero outbound network socket calls during initialization or execution (gateway mode connects only to configured upstream routes, PostgreSQL, and loopback OTLP sidecars). It is architecturally isolated for offline VPCs, classified networks, and sovereign cloud environments.
 
 ### 6.1 Known Security Boundaries & Hardened Production Recipes
 
@@ -372,7 +372,7 @@ export ZEROSTACK_ASYNC_BATCHING=1       # Dedicated single-writer batched WAL co
 When your organization outgrows single-node SQLite storage, inject your existing `psycopg` / `psycopg_pool` connection factory with zero changes to agent logic:
 
 ```python
-import psycopg_pool  # Or any PEP-249 DB-API 2.0 connection pool
+import psycopg  # Or any PEP-249 DB-API 2.0 connection factory
 from zerostack import (
     EnterpriseConfig,
     ZeroStackPipeline,
@@ -380,16 +380,18 @@ from zerostack import (
     PostgresTelemetryAdapter,
 )
 
-pool = psycopg_pool.ConnectionPool("postgresql://user:pass@pg-host:5432/zerostack")
+# Note: PostgresJournalAdapter.close() closes per-call connections (do not pass pool.getconn
+# without a putconn wrapper). The gateway's PostgresBudgetBackend pools connections internally.
+DSN = "postgresql://user:pass@pg-host:5432/zerostack"
 
 cfg = EnterpriseConfig(
     app_name="MultiRegionSupportAgent",
     journal_factory=lambda session_id: PostgresJournalAdapter(
-        conn_factory=pool.getconn,
+        conn_factory=lambda: psycopg.connect(DSN),
         loop_id=session_id,
     ),
     telemetry_store=PostgresTelemetryAdapter(
-        conn_factory=pool.getconn,
+        conn_factory=lambda: psycopg.connect(DSN),
         async_batching=True,
     ),
 )

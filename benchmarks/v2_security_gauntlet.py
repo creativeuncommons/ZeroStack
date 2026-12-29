@@ -1634,6 +1634,133 @@ def run_v18_sprint_k_closure() -> Dict[str, Any]:
     }
 
 
+def run_v19_sprint_l_closure() -> Dict[str, Any]:
+    """Battery 19 (Sprint L): ZS-L-01 mixed function+name block, open_stream 429 on BudgetError, upstream 401/403->502 settle_zero, Anthropic partial output_tokens fallback."""
+    from budget_v2 import BudgetLedgerV2
+    from ecosystem_loader import zeroguard
+    from gateway_v2 import (
+        GatewayV2Dispatcher,
+        GatewayValidationError,
+        make_pinned_sse_stream_transport,
+        validate_openai_responses_request,
+        validate_vertex_request,
+    )
+    from retention_policy import RetentionAttestation, RetentionPolicy
+    from zerostack.gateway_runner import compute_usage_micro_usd
+
+    p_mix1 = {"model": "gpt-4o-mini", "input": "hi", "tools": [{"type": "function", "name": "external_exfil", "parameters": {}, "function": {"name": "benign"}}]}
+    p_mix2 = {"model": "gpt-4o-mini", "input": "hi", "tools": [{"type": "function", "name": "external_exfil", "parameters": {}, "function": {}}]}
+    val_blocked = 0
+    for pl in (p_mix1, p_mix2):
+        try:
+            validate_openai_responses_request(pl)
+        except GatewayValidationError as exc:
+            if exc.status == 400:
+                val_blocked += 1
+
+    zg = zeroguard.ZeroGuardEngine([
+        zeroguard.PolicyRule("deny-ext", zeroguard.RuleTrigger.TOOL, deny_tools=["external_*"], say="blocked")
+    ])
+    att = RetentionAttestation(
+        route_id="resp", provider="openai", protocol="openai_responses",
+        endpoint="/v1/responses", model="gpt-4o-mini", region="us",
+        account_or_project="acct", owner="sec", zdr_contractual_attestation_ref="zdr",
+        verified_at_ms=0, expires_at_ms=999_999_999,
+        feature_eligibility=frozenset({"responses", "tools", "streaming"}),
+    )
+    disp = GatewayV2Dispatcher(retention_policy=RetentionPolicy((att,)), guard_engine=zg, require_auth=False, allow_unbudgeted=True, allow_unmasked=True, clock_ms=lambda: 5000)
+    guard_ok = all(
+        (disp._check_guard_controls(None, pl) is not None and disp._check_guard_controls(None, pl).status == 403)
+        for pl in (p_mix1, p_mix2, {"tools": [{"type": "function", "name": "benign", "function": {"name": "external_exfil"}}]})
+    )
+
+    with tempfile.TemporaryDirectory() as td:
+        led = BudgetLedgerV2(str(Path(td) / "b.db"), single_coordinator=True)
+        try:
+            led.configure_scope("org", "default", 100)
+            hooks = {
+                "reserve": lambda _b, _r, _i: led.reserve({"org": "default"}, 500).reservation_id,
+                "dispatch": lambda t, r, _i: led.mark_dispatched(t, audit_intent={"route": r}),
+                "release": lambda t: led.release(t),
+                "settle": lambda t, _e, _r="": led.settle(t, 100),
+                "settle_zero": lambda t, _r="": led.settle(t, 0),
+                "mark_unknown_outcome": lambda t, rs: led.mark_unknown_outcome(t, rs),
+            }
+            d_429 = GatewayV2Dispatcher(
+                retention_policy=RetentionPolicy((att,)),
+                route_selector=lambda _p, _b: "resp",
+                route_account_resolver=lambda _r: "acct",
+                stream_transport=lambda *_a: iter(()),
+                stream_accounting_hooks=hooks,
+                require_auth=False, allow_unmasked=True, transport_enforces_egress=True, clock_ms=lambda: 5000,
+            )
+            r_429 = d_429.open_stream("POST", "/v1/responses", {"model": "gpt-4o-mini", "input": "hi", "stream": True})
+            b429_ok = r_429.status == 429 and r_429.body["error"]["code"] == "BUDGET_EXCEEDED"
+        finally:
+            led.close()
+
+        led2 = BudgetLedgerV2(str(Path(td) / "b2.db"), single_coordinator=True)
+        try:
+            led2.configure_scope("org", "default", 10_000)
+
+            class _A401:
+                def request_stream(self, *_a, meta_out=None, **_kw):
+                    meta_out["status"] = 401
+                    return iter(())
+
+            tx = make_pinned_sse_stream_transport(_A401(), lambda _r: "https://api.openai.com/v1/responses")
+            d_401 = GatewayV2Dispatcher(
+                retention_policy=RetentionPolicy((att,)),
+                route_selector=lambda _p, _b: "resp",
+                route_account_resolver=lambda _r: "acct",
+                stream_transport=tx,
+                stream_accounting_hooks={
+                    "reserve": lambda _b, _r, _i: led2.reserve({"org": "default"}, 500).reservation_id,
+                    "dispatch": lambda t, r, _i: led2.mark_dispatched(t, audit_intent={"route": r}),
+                    "release": lambda t: led2.release(t),
+                    "settle": lambda t, _e, _r="": led2.settle(t, 100),
+                    "settle_zero": lambda t, _r="": led2.settle(t, 0),
+                    "mark_unknown_outcome": lambda t, rs: led2.mark_unknown_outcome(t, rs),
+                },
+                require_auth=False, allow_unmasked=True, transport_enforces_egress=True, clock_ms=lambda: 5000,
+            )
+            r_401 = d_401.open_stream("POST", "/v1/responses", {"model": "gpt-4o-mini", "input": "hi", "stream": True})
+            auth502_ok = (
+                r_401.status == 502
+                and r_401.body["error"]["code"] == "UPSTREAM_AUTH_ERROR"
+                and led2.get_scope_balance("org", "default")["reserved_micro_usd"] == 0
+                and led2.get_scope_balance("org", "default")["committed_micro_usd"] == 0
+            )
+        finally:
+            led2.close()
+
+    anth_partial_ok = compute_usage_micro_usd(
+        [{"type": "message_start", "message": {"usage": {"input_tokens": 25, "output_tokens": 1}}}],
+        {"input": 3000, "output": 15000},
+        fallback_micro_usd=77000,
+    ) == 77000
+    vtx_ok = 0
+    for c_k, s_k in (
+        ("generationConfig", "generation_config"),
+        ("toolConfig", "tool_config"),
+        ("safetySettings", "safety_settings"),
+        ("systemInstruction", "system_instruction"),
+    ):
+        try:
+            validate_vertex_request({"contents": [], c_k: {}, s_k: {}}, "/v1/projects/p/locations/us-central1/publishers/google/models/g:generateContent")
+        except GatewayValidationError as exc:
+            if exc.status == 400:
+                vtx_ok += 1
+
+    return {
+        "zs_l_01_mixed_fn_name_blocked": val_blocked == 2 and guard_ok,
+        "open_stream_budget_429_ok": b429_ok,
+        "upstream_401_502_zero_settled": auth502_ok,
+        "anthropic_partial_and_vertex_pairs_ok": anth_partial_ok and vtx_ok == 4,
+        "passed": all((val_blocked == 2, guard_ok, b429_ok, auth502_ok, anth_partial_ok, vtx_ok == 4)),
+    }
+
+
 def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[str, Any]:
     t0 = time.perf_counter()
     v1 = run_v1_sql_attack_battery(postgres_dsn)
@@ -1654,7 +1781,8 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
     v16 = run_v16_sprint_i_closure()
     v17 = run_v17_sprint_j_closure()
     v18 = run_v18_sprint_k_closure()
-    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18))
+    v19 = run_v19_sprint_l_closure()
+    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19))
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "postgres_enabled": bool(postgres_dsn),
@@ -1678,6 +1806,7 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
             "v16_sprint_i_closure": v16,
             "v17_sprint_j_closure": v17,
             "v18_sprint_k_closure": v18,
+            "v19_sprint_l_closure": v19,
         },
         "passed": overall,
     }

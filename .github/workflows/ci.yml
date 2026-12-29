@@ -49,7 +49,7 @@ jobs:
           PY=$(command -v python3 || command -v python)
           $PY scripts/zerostack-check --audit
 
-      - name: Run ZeroGuard & Sprints B–K Unit Suites
+      - name: Run ZeroGuard & Sprints B–L Unit Suites
         shell: bash
         run: |
           PY=$(command -v python3 || command -v python)
@@ -64,6 +64,7 @@ jobs:
           $PY -m unittest discover -s tests -p 'test_sprint_i_closure.py'
           $PY -m unittest discover -s tests -p 'test_sprint_j_closure.py'
           $PY -m unittest discover -s tests -p 'test_sprint_k_closure.py'
+          $PY -m unittest discover -s tests -p 'test_sprint_l_closure.py'
 
   rust-crates:
     name: Rust Parity Tests (locked)
@@ -112,7 +113,7 @@ jobs:
       - name: Install pinned enterprise deps (--require-hashes)
         run: |
           python3 -m pip install --no-cache-dir --require-hashes -r deploy/requirements-enterprise.txt
-      - name: Run real PostgreSQL + JWKS + 18-battery security gauntlet
+      - name: Run real PostgreSQL + JWKS + 19-battery security gauntlet
         env:
           ZEROSTACK_POSTGRES_DSN: "postgresql://zerostack_ci:ci_pg_password_012345@127.0.0.1:5432/zerostack_ci"
         run: |
@@ -125,6 +126,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_sprint_i_closure.py'
           python3 -m unittest discover -s tests -p 'test_sprint_j_closure.py'
           python3 -m unittest discover -s tests -p 'test_sprint_k_closure.py'
+          python3 -m unittest discover -s tests -p 'test_sprint_l_closure.py'
           python3 benchmarks/v2_security_gauntlet.py --postgres-dsn "$ZEROSTACK_POSTGRES_DSN" --race-procs 16
 
   wheel-smoke:
