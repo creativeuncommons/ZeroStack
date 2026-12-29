@@ -1,6 +1,6 @@
 # ZeroStack: Zero-Dependency Autonomous Agent Runtime, Policy Firewall & Inference Gateway
 
-> **ZeroStack `v2.1.0` GA (Gates `G0`–`G5` + Sprints A–E):** Production enterprise control plane packaged as a **single self-contained `creativeuncommons-zerostack` wheel** with **0 third-party Python runtime dependencies in core** (optional `[enterprise]` extra pinned with SHA-256 hashes in `deploy/requirements-enterprise.txt` for `cryptography==51.0.1` + `psycopg==3.3.11` / `psycopg-pool==3.3.4`; Rust crates use locked dependencies; offline CycloneDX 1.5 & SPDX 2.3 SBOMs in `sbom/zerostack-v2.1.0.{cdx,spdx}.json`). Ships **native AWS Bedrock SigV4 + refreshable `AWSCredentialsProvider` + binary event-stream**, **Azure OpenAI (ZDR `store=False` + `[DONE]` + Entra bearer)**, **Google Vertex AI OAuth2 (routed via `egress_adapter`)**, **Okta/Entra JWKS (`stale_grace_s` fail-closed, `use`/`alg` filter)**, **bounded pooled PostgreSQL `BudgetLedgerV2`**, **live `ZeroGuardEngine` + `KillswitchClient` gateway enforcement**, **true incremental chunked SSE streaming with stateful split-chunk unmasking across all cloud protocols**, **multi-arch GHCR images** (`ghcr.io/creativeuncommons/zerostack:v2.1.0` & `:v2.1.0-enterprise`), **5-target prebuilt Rust binaries**, and context-aware read-only `EnterpriseSQLConnector` (`93/93` SQLi blocked + Snowflake HTTP `202` polling). See [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md) for exact CI-tested vs customer-acceptance status.
+> **ZeroStack `v2.1.0` GA (Gates `G0`–`G5` + Sprints A–G):** Production enterprise control plane packaged as a **single self-contained `creativeuncommons-zerostack` wheel** with **0 third-party Python runtime dependencies in core** (optional `[enterprise]` extra pinned with SHA-256 hashes in `deploy/requirements-enterprise.txt` for `cryptography==51.0.1` + `psycopg==3.3.11` / `psycopg-pool==3.3.4`; Rust crates use locked dependencies; offline CycloneDX 1.5 & SPDX 2.3 SBOMs in `sbom/zerostack-v2.1.0.{cdx,spdx}.json`). Ships **native AWS Bedrock SigV4 + refreshable `AWSCredentialsProvider` + binary event-stream**, **Azure OpenAI (ZDR `store=False` + `/responses` + `[DONE]` + Entra bearer)**, **Google Vertex AI OAuth2 (routed via `egress_adapter` + OpenAPI ZDR validation)**, **strict cloud/Responses schema allowlists & fail-closed recursive PII masking**, **Okta/Entra JWKS (`stale_grace_s` fail-closed, `use`/`alg` filter)**, **bounded pooled PostgreSQL `BudgetLedgerV2`**, **live `ZeroGuardEngine` + `KillswitchClient` (`ZEROSTACK_KILLSWITCH_DIR` keyring/envelope loader) + `AuditOutboxV2`/`OutboxOTLPRelay` loopback sidecar enforcement**, **true incremental chunked SSE streaming with path-aware routing & stateful split-chunk unmasking across all cloud protocols**, **multi-arch GHCR images** (`ghcr.io/creativeuncommons/zerostack:v2.1.0` & `:v2.1.0-enterprise`), **5-target prebuilt Rust binaries**, and context-aware read-only `EnterpriseSQLConnector` (`93/93` SQLi blocked + Snowflake HTTP `202` polling). See [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md) for exact CI-tested vs customer-acceptance status.
 
 [![ZeroStack CI](https://github.com/creativeuncommons/ZeroStack/actions/workflows/ci.yml/badge.svg)](https://github.com/creativeuncommons/ZeroStack/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-APACHE)
@@ -152,7 +152,7 @@ ZeroStack/
 
 ## 📊 Measured `v2.1.0` Performance Benchmarks (`p50 / p90 / p95 / p99`)
 
-### 1. Local `darwin arm64` (Python `3.12.2`, 12 CPUs, `git_sha=7dfffb9`, `git_dirty=false`) — 4-Tier SLA Suite ([`V2_SLA_BENCHMARK_REPORT.md`](benchmarks/V2_SLA_BENCHMARK_REPORT.md))
+### 1. Local `darwin arm64` (Python `3.12.2`, 12 CPUs, `git_sha=60ada90`, `git_dirty=false`) — 4-Tier SLA Suite ([`V2_SLA_BENCHMARK_REPORT.md`](benchmarks/V2_SLA_BENCHMARK_REPORT.md))
 
 | Tier / Operation | Category | N | p50 | p90 | p95 | p99 | Throughput / Status |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :---: |
@@ -167,9 +167,9 @@ ZeroStack/
 | Tier 3: Local Enforcement (`32w`) | Saturated RAM | 4096 | **0.0155 ms** | **0.0164 ms** | **0.0185 ms** | **0.0292 ms** | **60,209.5 ops/s** (`0` err) |
 | Tier 3: SQLite WAL Budget (`8w`, coord) | Disk (`FULL`) | 256 | **72.725 ms** | **208.853 ms** | **289.008 ms** | **454.955 ms** | **74.5 ops/s** (`0` err) |
 | Tier 4: Live HTTP `POST /v1/chat/completions` | Loopback Auth+Mask+Budget | 120 | **16.968 ms** | **18.193 ms** | **18.715 ms** | **19.823 ms** | **PASS** (`0` err) |
-| Tier 4: Chunked SSE TTFT (1st chunk) | Loopback Streaming | 120 | **13.878 ms** | **18.247 ms** | **19.870 ms** | **29.545 ms** | **PASS** (`0` err) |
-| Tier 4: Concurrent HTTP (`32w`) | Burst Loopback | 320 | **417.897 ms** | — | **594.426 ms** | **663.963 ms** | **75.1 req/s** (`320/320`) |
-| Tier 4: Concurrent SSE (`32w`) | Burst Streaming | 160 | **462.409 ms** | — | **714.064 ms** | **912.539 ms** | **65.7 streams/s** (`0` err) |
+| Tier 4: Chunked SSE TTFT (1st chunk) | Loopback Streaming | 120 | **14.850 ms** | **17.412 ms** | **18.394 ms** | **20.164 ms** | **PASS** (`0` err) |
+| Tier 4: Concurrent HTTP (`32w`) | Burst Loopback | 320 | **408.121 ms** | — | **643.303 ms** | **849.126 ms** | **73.0 req/s** (`320/320`) |
+| Tier 4: Concurrent SSE (`32w`) | Burst Streaming | 160 | **415.997 ms** | — | **833.261 ms** | **965.295 ms** | **56.1 streams/s** (`0` err) |
 
 ### 2. Linux `x86_64` NVIDIA T4 + Real PostgreSQL (`Python 3.13.18`, 2 vCPUs) — ([`V2_SLA_POSTGRES_REPORT.md`](benchmarks/V2_SLA_POSTGRES_REPORT.md))
 
@@ -177,7 +177,7 @@ See [benchmarks/V2_SLA_POSTGRES_REPORT.md](benchmarks/V2_SLA_POSTGRES_REPORT.md)
 
 ### 3. Live 7-Axis Production Gauntlet (`Linux x86_64`, `NVIDIA T4`, `qwen2.5:3b`, Real `PostgreSQL`, Native Linux Rust)
 
-See [benchmarks/GAUNTLET_REPORT.md](benchmarks/GAUNTLET_REPORT.md), [benchmarks/gauntlet_receipt.json](benchmarks/gauntlet_receipt.json), and anonymized [benchmarks/live_llm_transcript_hashes.jsonl](benchmarks/live_llm_transcript_hashes.jsonl) for the latest clean-SHA 7-axis qualification run (`32`-process sustained soak, `8/8` `SIGKILL` recovery, `40` adversarial red-team prompts, HyperGate unpruned-vs-pruned scale comparison, warm-vs-cold Axis 5 middleware & signed A/B delta, real PostgreSQL MVCC contention, and `12/12` Axis 7 security batteries).
+See [benchmarks/GAUNTLET_REPORT.md](benchmarks/GAUNTLET_REPORT.md), [benchmarks/gauntlet_receipt.json](benchmarks/gauntlet_receipt.json), and anonymized [benchmarks/live_llm_transcript_hashes.jsonl](benchmarks/live_llm_transcript_hashes.jsonl) for the latest clean-SHA 7-axis qualification run (`32`-process sustained soak, `8/8` `SIGKILL` recovery, `40` adversarial red-team prompts, HyperGate unpruned-vs-pruned scale comparison, warm-vs-cold Axis 5 middleware & signed A/B delta, real PostgreSQL MVCC contention, and `14/14` Axis 7 security batteries).
 
 ```bash
 # Reproduce offline against ephemeral loopback stub (0 external cost) or point --base-url / --postgres-dsn at live services

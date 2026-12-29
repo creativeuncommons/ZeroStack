@@ -218,7 +218,7 @@ jobs:
           echo "$RENDERED" | grep -q 'v2.1.0-enterprise'
           echo "$RENDERED" | grep -q 'expires_at_ms.*1830297600000'
           echo "$RENDERED" | grep -q 'type: Recreate'
-          echo "$RENDERED" | grep -qE '^  policy\.json:$'
+          echo "$RENDERED" | grep -qE '^  policy\.json:[[:space:]]*\|?$'
           echo "$RENDERED" | grep -q 'logs:'
           echo "$RENDERED" | grep -q '10.0.0.0/16'
           # Verify HA Postgres render (replicaCount=2 + postgres.enabled=true)
