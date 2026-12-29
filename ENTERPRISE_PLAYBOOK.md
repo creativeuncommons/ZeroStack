@@ -248,7 +248,7 @@ Roll out new security rules safely without halting engineering velocity:
 4. **Sub-5ms End-to-End Latency SLA**:
    Across 1,000 iterations, the composite orchestration overhead measures **0.747 ms (p50)** and **0.939 ms (p95)** (`AgentTrace` span overhead: **21.0 μs p50 / 30.7 μs p95 / 63.3 μs p99**), operating with a >5.3x headroom margin beneath the strict 5.0 ms ceiling.
 5. **Air-Gapped Network Isolation**:
-   ZeroStack makes zero network socket calls during initialization or execution. It is fully certified for offline VPCs, classified networks, and sovereign cloud environments.
+   ZeroStack makes zero network socket calls during initialization or execution. It is architecturally isolated for offline VPCs, classified networks, and sovereign cloud environments.
 
 ### 6.1 Known Security Boundaries & Hardened Production Recipes
 

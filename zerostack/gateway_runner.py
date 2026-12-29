@@ -165,7 +165,8 @@ def estimate_request_micro_usd(
     if raw_max_out is None:
         raw_max_out = default_max_output_tokens
     try:
-        est_out_tokens = max(1, min(int(raw_max_out), 131072))
+        parsed_max_out = int(raw_max_out)
+        est_out_tokens = max(1, min(parsed_max_out, 131072)) if parsed_max_out > 0 else max(1, int(default_max_output_tokens))
     except (TypeError, ValueError):
         est_out_tokens = max(1, int(default_max_output_tokens))
     thinking = body.get("thinking")
@@ -173,6 +174,15 @@ def estimate_request_micro_usd(
         tb = thinking.get("budget_tokens")
         if type(tb) is int and tb > est_out_tokens:
             est_out_tokens = min(tb, 131072)
+    cand_n = body.get("n")
+    if type(cand_n) is not int or cand_n < 1:
+        gen_cfg = body.get("generationConfig") if isinstance(body.get("generationConfig"), Mapping) else body.get("generation_config")
+        if isinstance(gen_cfg, Mapping):
+            c_raw = gen_cfg.get("candidateCount") or gen_cfg.get("candidate_count")
+            cand_n = c_raw if (type(c_raw) is int and c_raw >= 1) else 1
+        else:
+            cand_n = 1
+    est_out_tokens *= min(cand_n, 16)
     in_rate = max(1, int(pricing.get("input", _DEFAULT_PRICING["input"])))
     out_rate = max(1, int(pricing.get("output", _DEFAULT_PRICING["output"])))
     cost = ((est_in_tokens * in_rate) + (est_out_tokens * out_rate) + 999) // 1000
@@ -185,16 +195,35 @@ def compute_usage_micro_usd(
     *,
     fallback_micro_usd: int = 1,
 ) -> int:
-    """Extract real token usage (OpenAI/Responses/Anthropic/Azure/Bedrock/Vertex) into integer micro-USD."""
+    """Extract real billed token usage (incl. cache write/read & Vertex thinking tokens) into integer micro-USD."""
     in_tok = 0
     out_tok = 0
+    cache_write_tok = 0
+    cache_read_tok = 0
+
+    def _accumulate(usage: Mapping[str, Any]) -> None:
+        nonlocal in_tok, out_tok, cache_write_tok, cache_read_tok
+        in_tok = max(
+            in_tok,
+            int(usage.get("prompt_tokens") or usage.get("input_tokens") or usage.get("inputTokens") or usage.get("promptTokenCount") or 0),
+        )
+        base_out = int(usage.get("completion_tokens") or usage.get("output_tokens") or usage.get("outputTokens") or usage.get("candidatesTokenCount") or 0)
+        thoughts = int(usage.get("thoughtsTokenCount") or 0)
+        out_tok = max(out_tok, base_out + thoughts)
+        cache_write_tok = max(
+            cache_write_tok,
+            int(usage.get("cache_creation_input_tokens") or usage.get("cacheWriteInputTokens") or 0),
+        )
+        cache_read_tok = max(
+            cache_read_tok,
+            int(usage.get("cache_read_input_tokens") or usage.get("cacheReadInputTokens") or usage.get("cachedContentTokenCount") or 0),
+        )
+
     if isinstance(payload_or_events, Mapping):
         usage = payload_or_events.get("usage") or payload_or_events.get("usageMetadata") or {}
         if isinstance(usage, Mapping):
-            in_tok = int(usage.get("prompt_tokens") or usage.get("input_tokens") or usage.get("inputTokens") or usage.get("promptTokenCount") or 0)
-            out_tok = int(usage.get("completion_tokens") or usage.get("output_tokens") or usage.get("outputTokens") or usage.get("candidatesTokenCount") or 0)
+            _accumulate(usage)
     elif isinstance(payload_or_events, (list, tuple)):
-        chars = 0
         for ev in payload_or_events:
             if not isinstance(ev, Mapping):
                 continue
@@ -206,17 +235,23 @@ def compute_usage_micro_usd(
                 or (ev.get("metadata") if isinstance(ev.get("metadata"), Mapping) else {}).get("usage")
             )
             if isinstance(usage, Mapping):
-                in_tok = max(in_tok, int(usage.get("prompt_tokens") or usage.get("input_tokens") or usage.get("inputTokens") or usage.get("promptTokenCount") or 0))
-                out_tok = max(out_tok, int(usage.get("completion_tokens") or usage.get("output_tokens") or usage.get("outputTokens") or usage.get("candidatesTokenCount") or 0))
-            chars += len(json.dumps(ev, separators=(",", ":")))
-        if in_tok == 0 and out_tok == 0 and chars > 0:
-            out_tok = max(1, chars // 16)
+                _accumulate(usage)
 
-    if in_tok == 0 and out_tok == 0:
+    if in_tok == 0 and out_tok == 0 and cache_write_tok == 0 and cache_read_tok == 0:
         return max(1, int(fallback_micro_usd))
     in_rate = max(1, int(pricing.get("input", _DEFAULT_PRICING["input"])))
     out_rate = max(1, int(pricing.get("output", _DEFAULT_PRICING["output"])))
-    return max(1, ((in_tok * in_rate) + (out_tok * out_rate) + 999) // 1000)
+    # Conservative defaults if provider cache rates are not explicitly configured:
+    # 2x input rate covers Anthropic 1-hr cache writes & Bedrock cache writes; 1x covers reads.
+    cache_write_rate = max(1, int(pricing.get("cache_write", in_rate * 2)))
+    cache_read_rate = max(1, int(pricing.get("cache_read", in_rate)))
+    total_scaled = (
+        (in_tok * in_rate)
+        + (cache_write_tok * cache_write_rate)
+        + (cache_read_tok * cache_read_rate)
+        + (out_tok * out_rate)
+    )
+    return max(1, (total_scaled + 999) // 1000)
 
 
 class OutboxOTLPRelay:
@@ -1089,7 +1124,7 @@ def build_gateway_from_config_dir(
             actual = compute_usage_micro_usd(
                 events_or_body,
                 _pricing_for(rid),
-                fallback_micro_usd=min(est, max(1, est // 2)),
+                fallback_micro_usd=est,
             )
             ledger.settle(tok, min(est, actual) if actual <= est else actual)
 

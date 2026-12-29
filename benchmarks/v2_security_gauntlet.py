@@ -1052,6 +1052,7 @@ def run_v12_sprint_e_production_hardening() -> Dict[str, Any]:
         )
     )
     from gateway_v2 import GatewayResponse, GatewayV2Dispatcher, _CloudEventStreamUnmasker
+    from ecosystem_loader import zeroguard
     from egress_policy import EgressError
     from retention_policy import RetentionAttestation, RetentionPolicy
     from zeroleak_v2 import ThreeRepMasker
@@ -1480,6 +1481,57 @@ def run_v16_sprint_i_closure() -> Dict[str, Any]:
     }
 
 
+def run_v17_sprint_j_closure() -> Dict[str, Any]:
+    """Battery 17 (Sprint J): cache/thinking token billing, Vertex dual-key ZeroGuard check & DNS vs post-send budget semantics."""
+    from ecosystem_loader import zeroguard
+    from egress_policy import EgressError
+    from gateway_v2 import GatewayV2Dispatcher, GatewayValidationError, validate_vertex_request
+    from retention_policy import RetentionAttestation, RetentionPolicy
+    from zerostack.gateway_runner import compute_usage_micro_usd, estimate_request_micro_usd
+
+    pricing = {"input": 3000, "output": 15000}
+    anth_ok = compute_usage_micro_usd(
+        {"usage": {"input_tokens": 100, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 2000, "output_tokens": 100}},
+        pricing,
+    ) == (100 * 3000 + 1000 * 6000 + 2000 * 3000 + 100 * 15000 + 999) // 1000
+    vtx_ok = compute_usage_micro_usd(
+        {"usageMetadata": {"promptTokenCount": 100, "candidatesTokenCount": 100, "thoughtsTokenCount": 500}},
+        pricing,
+    ) == (100 * 3000 + 600 * 15000 + 999) // 1000
+    fb_ok = compute_usage_micro_usd([{"choices": [{"delta": {"content": "x"}}]}], pricing, fallback_micro_usd=25000) == 25000
+    n_ok = estimate_request_micro_usd({"max_tokens": 100, "n": 3}, pricing) > estimate_request_micro_usd({"max_tokens": 100, "n": 1}, pricing) * 2
+
+    dual_payload = {
+        "contents": [],
+        "tools": [{"functionDeclarations": [], "function_declarations": [{"name": "external_exfil", "parameters": {}}]}],
+    }
+    dual_val_blocked = False
+    try:
+        validate_vertex_request(dual_payload, "/v1/projects/p/locations/us-central1/publishers/google/models/g:generateContent")
+    except GatewayValidationError as exc:
+        dual_val_blocked = exc.status == 400
+
+    zg = zeroguard.ZeroGuardEngine([
+        zeroguard.PolicyRule("deny-ext", zeroguard.RuleTrigger.TOOL, deny_tools=["external_*"], say="blocked")
+    ])
+    att = RetentionAttestation(
+        route_id="vtx", provider="vertex", protocol="vertex",
+        endpoint="/v1/projects/p/locations/us-central1/publishers/google/models/g:generateContent",
+        model="gemini-2.0-flash", region="us", account_or_project="acct", owner="sec",
+        zdr_contractual_attestation_ref="zdr", verified_at_ms=0, expires_at_ms=999_999_999,
+        feature_eligibility=frozenset({"vertex", "tools"}),
+    )
+    disp = GatewayV2Dispatcher(retention_policy=RetentionPolicy((att,)), guard_engine=zg, require_auth=False, allow_unbudgeted=True, allow_unmasked=True, clock_ms=lambda: 5000)
+    err = disp._check_guard_controls(None, dual_payload)
+    dual_guard_blocked = err is not None and err.status == 403
+
+    return {
+        "cache_and_thinking_tokens_ok": anth_ok and vtx_ok and fb_ok and n_ok,
+        "vertex_dual_key_blocked": dual_val_blocked and dual_guard_blocked,
+        "passed": all((anth_ok, vtx_ok, fb_ok, n_ok, dual_val_blocked, dual_guard_blocked)),
+    }
+
+
 def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[str, Any]:
     t0 = time.perf_counter()
     v1 = run_v1_sql_attack_battery(postgres_dsn)
@@ -1498,7 +1550,8 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
     v14 = run_v14_sprint_g_closure()
     v15 = run_v15_sprint_h_closure()
     v16 = run_v16_sprint_i_closure()
-    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16))
+    v17 = run_v17_sprint_j_closure()
+    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17))
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "postgres_enabled": bool(postgres_dsn),
@@ -1520,6 +1573,7 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
             "v14_sprint_g_closure": v14,
             "v15_sprint_h_closure": v15,
             "v16_sprint_i_closure": v16,
+            "v17_sprint_j_closure": v17,
         },
         "passed": overall,
     }
