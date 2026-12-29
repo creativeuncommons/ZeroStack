@@ -4,6 +4,9 @@
 {{- if and (not .Values.postgres.enabled) (not .Values.persistence.enabled) (not .Values.allowEphemeralBudget) -}}
 {{- fail "Refusing ephemeral emptyDir budget ledger: enable persistence.enabled=true, postgres.enabled=true, or explicitly set allowEphemeralBudget=true for disposable dev/CI only" -}}
 {{- end -}}
+{{- if and (not .Values.postgres.enabled) (not .Values.allowEphemeralBudget) (or (not (hasPrefix "/var/lib/zerostack/" (toString .Values.budgetDbPath))) (contains ".." (toString .Values.budgetDbPath))) -}}
+{{- fail "budgetDbPath must reside beneath the persistent /var/lib/zerostack/ mount (no '..') when postgres.enabled=false and allowEphemeralBudget=false" -}}
+{{- end -}}
 {{- if not .Values.existingSecretName -}}
 {{- fail "existingSecretName is required (never deploy without runtime credentials Secret reference)" -}}
 {{- end -}}

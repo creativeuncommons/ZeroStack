@@ -1,7 +1,10 @@
 # ZeroStack v2.1.0 Docker Compose OTel Collector config (local-safe default).
+# Because `otel-collector` uses `network_mode: "service:zerostack-gateway"`, it shares the
+# gateway network namespace (inheriting `zerostack-egress` automatically — never add `networks:`).
 # To forward OTLP telemetry to an external SIEM / observability backend:
-#   1. Attach `zerostack-egress` network to `otel-collector` in deploy/docker-compose.yml.
-#   2. Replace `debug` with `otlphttp` in `service.pipelines.*.exporters` and set endpoint.
+#   Replace `debug` with `otlphttp` in `service.pipelines.*.exporters` and set endpoint.
+# WARNING: `verbosity: detailed` logs full event metadata to stdout (intended for local dev/CI).
+#          Switch to `verbosity: basic` or `otlphttp` before production use.
 receivers:
   otlp:
     protocols:

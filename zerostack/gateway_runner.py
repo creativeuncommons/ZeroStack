@@ -40,14 +40,15 @@ if str(REPO_ROOT) not in sys.path:
 
 from ecosystem_loader import zeroleak, hypergate, zeroguard  # noqa: E402
 from retention_policy import RetentionAttestation, RetentionPolicy  # noqa: E402
-from egress_policy import EgressPolicy, EgressRule, PinnedEgressHTTPAdapter  # noqa: E402
+from egress_policy import EgressError, EgressPolicy, EgressRedirectError, EgressRule, PinnedEgressHTTPAdapter  # noqa: E402
 from gateway_v2 import (  # noqa: E402
     GatewayV2Dispatcher,
     PrivateGatewayV2Server,
     UpstreamAttemptResult,
     make_pinned_sse_stream_transport,
+    parse_json_strict,
 )
-from cloud_auth import AWSCredentialsProvider, VertexOAuthTokenProvider, build_provider_auth_headers  # noqa: E402
+from cloud_auth import AWSCredentialsProvider, CloudAuthError, VertexOAuthTokenProvider, build_provider_auth_headers  # noqa: E402
 from budget_v2 import BudgetLedgerV2, PostgresBudgetBackend  # noqa: E402
 from zeroleak_v2 import ThreeRepMasker, UNICODE_VERSION_EXPECTED  # noqa: E402
 
@@ -301,6 +302,85 @@ class OutboxOTLPRelay:
                 self.flush_once()
             except Exception:
                 self.failed_count += 1
+            self._stop.wait(self._poll_interval_s)
+
+
+_MIN_KILLSWITCH_KEY_BYTES = 32
+
+
+def _load_killswitch_envelopes(
+    ks_dir_path: Path,
+    ks_client: Any,
+    *,
+    fail_on_invalid: bool = True,
+) -> Tuple[int, List[str]]:
+    """Load sorted signed killswitch envelopes from disk, checking `ks_res.accepted` (never `applied`)."""
+    loaded = 0
+    warns: List[str] = []
+    env_candidates: List[Path] = sorted(ks_dir_path.glob("*.envelope.json"))
+    env_subdir = ks_dir_path / "envelopes"
+    if env_subdir.is_dir():
+        env_candidates.extend(sorted(env_subdir.glob("*.json")))
+    ks_single = ks_dir_path / "killswitch.json"
+    if ks_single.is_file():
+        env_candidates.append(ks_single)
+    for ep in env_candidates:
+        try:
+            raw_env = _load_json(ep)
+        except Exception as exc:
+            if fail_on_invalid:
+                raise ValueError(f"Malformed killswitch envelope JSON {ep.name}: {exc}") from exc
+            warns.append(f"Killswitch envelope {ep.name} unreadable: {exc}")
+            continue
+        if not {"envelope_version", "alg", "kid", "payload", "sig"}.issubset(raw_env.keys()):
+            continue
+        ks_res = ks_client.apply_envelope(raw_env, from_authority_heartbeat=True)
+        if getattr(ks_res, "accepted", False):
+            loaded += 1
+        else:
+            err_code = str(getattr(ks_res, "error_code", "") or "")
+            reason = str(getattr(ks_res, "reason", "") or "")
+            if err_code == "KILLSWITCH_STALE_GENERATION":
+                continue
+            if fail_on_invalid and err_code == "KILLSWITCH_ENVELOPE_INVALID":
+                raise ValueError(f"Invalid killswitch envelope {ep.name}: {reason}")
+            warns.append(f"Killswitch envelope {ep.name} rejected ({err_code}): {reason}")
+    return loaded, warns
+
+
+class KillswitchDirPoller:
+    """Background daemon polling ZEROSTACK_KILLSWITCH_DIR so hot-dropped envelopes apply without restart."""
+
+    def __init__(self, ks_dir: Union[str, Path], ks_client: Any, *, poll_interval_s: float = 1.0):
+        self._dir = Path(ks_dir)
+        self._client = ks_client
+        self._poll_interval_s = max(0.05, float(poll_interval_s))
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name="zerostack-killswitch-poller", daemon=True)
+        self._thread.start()
+
+    def stop(self, timeout_s: float = 2.0) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=timeout_s)
+            self._thread = None
+
+    def poll_once(self) -> int:
+        cnt, _warns = _load_killswitch_envelopes(self._dir, self._client, fail_on_invalid=False)
+        return cnt
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self.poll_once()
+            except Exception:
+                pass
             self._stop.wait(self._poll_interval_s)
 
 
@@ -704,9 +784,15 @@ def build_gateway_from_config_dir(
                 for k_id, k_val in parsed_kr.items():
                     if type(k_id) is not str or type(k_val) is not str or not k_val:
                         raise ValueError("Killswitch keyring entries must map string kid -> non-empty string secret")
-                    ks_keyring[k_id] = k_val.encode("utf-8")
+                    kb = k_val.encode("utf-8")
+                    if len(kb) < _MIN_KILLSWITCH_KEY_BYTES:
+                        raise ValueError(f"Killswitch secret for kid={k_id!r} must be >= {_MIN_KILLSWITCH_KEY_BYTES} bytes")
+                    ks_keyring[k_id] = kb
             elif ks_secret_raw:
-                ks_keyring = {ks_kid_raw: ks_secret_raw.encode("utf-8")}
+                kb = ks_secret_raw.encode("utf-8")
+                if len(kb) < _MIN_KILLSWITCH_KEY_BYTES:
+                    raise ValueError(f"ZEROSTACK_KILLSWITCH_SECRET must be >= {_MIN_KILLSWITCH_KEY_BYTES} bytes")
+                ks_keyring = {ks_kid_raw: kb}
             elif (ks_dir_path / "keyring.json").exists():
                 parsed_kr = _load_json(ks_dir_path / "keyring.json")
                 if not parsed_kr:
@@ -715,7 +801,10 @@ def build_gateway_from_config_dir(
                 for k_id, k_val in parsed_kr.items():
                     if type(k_id) is not str or type(k_val) is not str or not k_val:
                         raise ValueError("keyring.json entries must map string kid -> non-empty string secret")
-                    ks_keyring[k_id] = k_val.encode("utf-8")
+                    kb = k_val.encode("utf-8")
+                    if len(kb) < _MIN_KILLSWITCH_KEY_BYTES:
+                        raise ValueError(f"keyring.json secret for kid={k_id!r} must be >= {_MIN_KILLSWITCH_KEY_BYTES} bytes")
+                    ks_keyring[k_id] = kb
             else:
                 raise ValueError(
                     "ZEROSTACK_KILLSWITCH_DIR requires ZEROSTACK_KILLSWITCH_KEYRING_JSON, "
@@ -837,13 +926,41 @@ def build_gateway_from_config_dir(
         body_bytes = json.dumps(masked_body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         hdrs = dict(safe_headers)
         hdrs["Content-Type"] = "application/json"
-        hdrs.update(_route_auth_headers(route_id, "POST", url, body_bytes, hdrs))
-        resp = egress_adapter.request("POST", url, headers=hdrs, body=body_bytes)
         try:
-            parsed = json.loads(resp.body.decode("utf-8")) if resp.body else {}
+            hdrs.update(_route_auth_headers(route_id, "POST", url, body_bytes, hdrs))
+            resp = egress_adapter.request("POST", url, headers=hdrs, body=body_bytes)
+        except (EgressRedirectError, EgressError):
+            raise
+        except (OSError, CloudAuthError, ValueError) as exc:
+            return UpstreamAttemptResult(
+                status=502,
+                first_byte_received=False,
+                error=f"Upstream pre-connect error: {type(exc).__name__}",
+            )
+        try:
+            raw_text = resp.body.decode("utf-8") if resp.body else "{}"
+            parsed = parse_json_strict(raw_text) if parse_json_strict is not None else json.loads(raw_text)
         except Exception:
-            parsed = {"raw": resp.body.decode("utf-8", errors="replace")}
-        return UpstreamAttemptResult(status=resp.status, body=parsed, headers=dict(resp.headers))
+            return UpstreamAttemptResult(
+                status=502,
+                headers=dict(resp.headers),
+                first_byte_received=True,
+                error="Upstream response was not valid strict JSON",
+            )
+        if type(parsed) is not dict:
+            return UpstreamAttemptResult(
+                status=502,
+                headers=dict(resp.headers),
+                first_byte_received=True,
+                error="Upstream JSON must be an object",
+            )
+        return UpstreamAttemptResult(
+            status=resp.status,
+            body=parsed,
+            headers=dict(resp.headers),
+            first_byte_received=True,
+            error=None if 200 <= resp.status < 300 else f"Upstream returned HTTP {resp.status}",
+        )
 
     stream_transport = (
         make_pinned_sse_stream_transport(egress_adapter, _route_url_resolver, _route_auth_headers)
@@ -930,6 +1047,9 @@ def build_gateway_from_config_dir(
 
         def _settle_budget(tok: str, events_or_body: Any, rid: str = "") -> None:
             est = _pop_est(tok)
+            if isinstance(events_or_body, Mapping) and events_or_body.get("_zero_cost_settle") is True:
+                ledger.settle(tok, 0)
+                return
             actual = compute_usage_micro_usd(
                 events_or_body,
                 _pricing_for(rid),
@@ -1003,19 +1123,8 @@ def build_gateway_from_config_dir(
                 high_water_db_path=str(ks_dir_path / "ks_high_water.db"),
                 single_coordinator=True,
             )
-            env_candidates: List[Path] = sorted(ks_dir_path.glob("*.envelope.json"))
-            env_subdir = ks_dir_path / "envelopes"
-            if env_subdir.is_dir():
-                env_candidates.extend(sorted(env_subdir.glob("*.json")))
-            ks_single = ks_dir_path / "killswitch.json"
-            if ks_single.is_file():
-                env_candidates.append(ks_single)
-            for ep in env_candidates:
-                raw_env = _load_json(ep)
-                if {"envelope_version", "alg", "kid", "payload", "sig"}.issubset(raw_env.keys()):
-                    ks_res = eff_killswitch.apply_envelope(raw_env, from_authority_heartbeat=True)
-                    if not getattr(ks_res, "applied", False):
-                        warnings.append(f"Killswitch envelope {ep.name} rejected: {getattr(ks_res, 'reason', '')}")
+            _ks_loaded, ks_warns = _load_killswitch_envelopes(ks_dir_path, eff_killswitch, fail_on_invalid=True)
+            warnings.extend(ks_warns)
         except Exception as exc:
             errors.append(f"Failed to initialize KillswitchClient from ZEROSTACK_KILLSWITCH_DIR: {exc}")
             if eff_killswitch is not None:
@@ -1076,6 +1185,7 @@ def build_gateway_from_config_dir(
     dispatcher._ledger = ledger  # type: ignore[attr-defined]
     dispatcher._guard = guard_engine  # type: ignore[attr-defined]
     dispatcher._killswitch = eff_killswitch  # type: ignore[attr-defined]
+    dispatcher._killswitch_dir = ks_dir_env if (eff_killswitch is not None and ks_dir_env) else ""  # type: ignore[attr-defined]
     dispatcher._otlp_exporter = eff_otlp_exporter  # type: ignore[attr-defined]
     dispatcher._audit_outbox = eff_outbox  # type: ignore[attr-defined]
 
@@ -1149,6 +1259,12 @@ def serve_gateway(
     ):
         otlp_relay = OutboxOTLPRelay(outbox_obj, otlp_exp)
         otlp_relay.start()
+    ks_poller = None
+    ks_dir_attr = getattr(dispatcher, "_killswitch_dir", "")
+    ks_obj_attr = getattr(dispatcher, "_killswitch", None)
+    if ks_dir_attr and ks_obj_attr is not None:
+        ks_poller = KillswitchDirPoller(ks_dir_attr, ks_obj_attr)
+        ks_poller.start()
     server.start()
     stop_evt = threading.Event()
 
@@ -1163,6 +1279,11 @@ def serve_gateway(
         while not stop_evt.is_set():
             stop_evt.wait(0.5)
     finally:
+        if ks_poller is not None:
+            try:
+                ks_poller.stop()
+            except Exception:
+                pass
         if otlp_relay is not None:
             try:
                 otlp_relay.stop()
@@ -1191,6 +1312,7 @@ __all__ = [
     "estimate_request_micro_usd",
     "compute_usage_micro_usd",
     "OutboxOTLPRelay",
+    "KillswitchDirPoller",
     "build_gateway_from_config_dir",
     "serve_gateway",
 ]

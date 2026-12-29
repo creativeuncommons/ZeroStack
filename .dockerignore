@@ -18,6 +18,8 @@
 **/*.p12
 *.pfx
 **/*.pfx
+keyring.json
+**/keyring.json
 *.db
 **/*.db
 *.db-wal

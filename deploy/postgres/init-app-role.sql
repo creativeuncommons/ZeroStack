@@ -103,8 +103,15 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   zs_budget_audit_erasable_payloads
 TO :"app_user";
 
--- Append-only audit tables: runtime role CANNOT DELETE chain events or audit intents.
-GRANT SELECT, INSERT, UPDATE ON
-  zs_budget_audit_chain_events,
-  zs_budget_audit_intents
-TO :"app_user";
+-- Append-only audit tables: runtime role CANNOT DELETE or rewrite event/hash/intent columns.
+REVOKE ALL ON zs_budget_audit_chain_events, zs_budget_audit_intents FROM :"app_user";
+GRANT SELECT, INSERT ON zs_budget_audit_intents TO :"app_user";
+GRANT SELECT, INSERT ON zs_budget_audit_chain_events TO :"app_user";
+GRANT UPDATE (
+  export_state,
+  export_attempts,
+  next_attempt_at_ms,
+  claim_token,
+  claim_expires_at_ms,
+  last_export_error
+) ON zs_budget_audit_chain_events TO :"app_user";

@@ -4,8 +4,8 @@
 {{- fail "networkPolicy.allowPostgresPort requires explicit networkPolicy.postgresCidrs and/or networkPolicy.postgresPodSelector (refusing unrestricted egress)" -}}
 {{- end -}}
 {{- range .Values.networkPolicy.postgresCidrs -}}
-{{- if or (eq . "0.0.0.0/0") (eq . "::/0") -}}
-{{- fail "networkPolicy.postgresCidrs must NOT contain unrestricted 0.0.0.0/0 or ::/0" -}}
+{{- if or (hasSuffix "/0" .) (contains "${" .) -}}
+{{- fail "networkPolicy.postgresCidrs must NOT contain /0 or unexpanded ${...} placeholders" -}}
 {{- end -}}
 {{- end -}}
 {{- $egressCidrs := .Values.networkPolicy.allowedEgressCidrs | default .Values.gatewayConfig.approvedProviderCidrs -}}
@@ -13,16 +13,16 @@
 {{- fail "networkPolicy requires non-empty allowedEgressCidrs (or gatewayConfig.approvedProviderCidrs)" -}}
 {{- end -}}
 {{- range $egressCidrs -}}
-{{- if or (eq . "0.0.0.0/0") (eq . "::/0") -}}
-{{- fail "networkPolicy.allowedEgressCidrs / approvedProviderCidrs must NOT contain unrestricted 0.0.0.0/0 or ::/0" -}}
+{{- if or (hasSuffix "/0" .) (contains "${" .) -}}
+{{- fail "networkPolicy.allowedEgressCidrs / approvedProviderCidrs must NOT contain /0 or unexpanded ${...} placeholders" -}}
 {{- end -}}
 {{- end -}}
 {{- if and .Values.otelSidecar.enabled .Values.otelSidecar.externalOtlpEndpoint (not .Values.networkPolicy.otlpEgressCidrs) -}}
 {{- fail "otelSidecar.externalOtlpEndpoint with networkPolicy.enabled=true requires explicit non-empty networkPolicy.otlpEgressCidrs" -}}
 {{- end -}}
 {{- range .Values.networkPolicy.otlpEgressCidrs -}}
-{{- if or (eq . "0.0.0.0/0") (eq . "::/0") -}}
-{{- fail "networkPolicy.otlpEgressCidrs must NOT contain unrestricted 0.0.0.0/0 or ::/0" -}}
+{{- if or (hasSuffix "/0" .) (contains "${" .) -}}
+{{- fail "networkPolicy.otlpEgressCidrs must NOT contain /0 or unexpanded ${...} placeholders" -}}
 {{- end -}}
 {{- end -}}
 apiVersion: networking.k8s.io/v1

@@ -1,6 +1,32 @@
 {{- if not .Values.existingConfigMapName }}
 {{- $verifiedAt := required "gatewayConfig.verifiedAtMs is required (epoch ms of your ZDR verification)" .Values.gatewayConfig.verifiedAtMs -}}
 {{- $expiresAt := required "gatewayConfig.expiresAtMs is required (epoch ms when your ZDR attestation expires)" .Values.gatewayConfig.expiresAtMs -}}
+{{- $oaModel := .Values.gatewayConfig.openaiModel | default "gpt-4o-mini" -}}
+{{- $oaIn := 150 -}}
+{{- $oaOut := 600 -}}
+{{- if ne $oaModel "gpt-4o-mini" -}}
+  {{- if or (eq (toString .Values.gatewayConfig.openaiInputMicroUsdPer1k) "") (eq (toString .Values.gatewayConfig.openaiOutputMicroUsdPer1k) "") -}}
+    {{- fail "Overriding gatewayConfig.openaiModel requires explicit gatewayConfig.openaiInputMicroUsdPer1k and gatewayConfig.openaiOutputMicroUsdPer1k" -}}
+  {{- end -}}
+  {{- $oaIn = int .Values.gatewayConfig.openaiInputMicroUsdPer1k -}}
+  {{- $oaOut = int .Values.gatewayConfig.openaiOutputMicroUsdPer1k -}}
+{{- else -}}
+  {{- if ne (toString .Values.gatewayConfig.openaiInputMicroUsdPer1k) "" }}{{ $oaIn = int .Values.gatewayConfig.openaiInputMicroUsdPer1k }}{{ end -}}
+  {{- if ne (toString .Values.gatewayConfig.openaiOutputMicroUsdPer1k) "" }}{{ $oaOut = int .Values.gatewayConfig.openaiOutputMicroUsdPer1k }}{{ end -}}
+{{- end -}}
+{{- $anModel := .Values.gatewayConfig.anthropicModel | default "claude-sonnet-4-20250514" -}}
+{{- $anIn := 3000 -}}
+{{- $anOut := 15000 -}}
+{{- if ne $anModel "claude-sonnet-4-20250514" -}}
+  {{- if or (eq (toString .Values.gatewayConfig.anthropicInputMicroUsdPer1k) "") (eq (toString .Values.gatewayConfig.anthropicOutputMicroUsdPer1k) "") -}}
+    {{- fail "Overriding gatewayConfig.anthropicModel requires explicit gatewayConfig.anthropicInputMicroUsdPer1k and gatewayConfig.anthropicOutputMicroUsdPer1k" -}}
+  {{- end -}}
+  {{- $anIn = int .Values.gatewayConfig.anthropicInputMicroUsdPer1k -}}
+  {{- $anOut = int .Values.gatewayConfig.anthropicOutputMicroUsdPer1k -}}
+{{- else -}}
+  {{- if ne (toString .Values.gatewayConfig.anthropicInputMicroUsdPer1k) "" }}{{ $anIn = int .Values.gatewayConfig.anthropicInputMicroUsdPer1k }}{{ end -}}
+  {{- if ne (toString .Values.gatewayConfig.anthropicOutputMicroUsdPer1k) "" }}{{ $anOut = int .Values.gatewayConfig.anthropicOutputMicroUsdPer1k }}{{ end -}}
+{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -13,12 +39,12 @@ data:
     {
       "schema_version": 1,
       "aliases": {
-        "default": {{ .Values.gatewayConfig.openaiModel | default "gpt-4o-mini" | quote }},
-        "claude": {{ .Values.gatewayConfig.anthropicModel | default "claude-sonnet-4-20250514" | quote }}
+        "default": {{ $oaModel | quote }},
+        "claude": {{ $anModel | quote }}
       },
       "pricing_micro_usd_per_1k": {
-        {{ .Values.gatewayConfig.openaiModel | default "gpt-4o-mini" | quote }}: {"input": 150, "output": 600},
-        {{ .Values.gatewayConfig.anthropicModel | default "claude-sonnet-4-20250514" | quote }}: {"input": 3000, "output": 15000}
+        {{ $oaModel | quote }}: {"input": {{ $oaIn }}, "output": {{ $oaOut }}},
+        {{ $anModel | quote }}: {"input": {{ $anIn }}, "output": {{ $anOut }}}
       },
       "openai_force_store_false": true
     }

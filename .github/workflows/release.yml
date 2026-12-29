@@ -26,7 +26,7 @@ jobs:
         with:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
-      - name: Run full conformance & Sprint B/C/D/E/F/G test suites
+      - name: Run full conformance & Sprint B/C/D/E/F/G/H test suites
         shell: bash
         run: |
           PY=$(command -v python3 || command -v python)
@@ -38,6 +38,7 @@ jobs:
           $PY -m unittest discover -s tests -p 'test_sprint_e_production.py'
           $PY -m unittest discover -s tests -p 'test_sprint_f_closure.py'
           $PY -m unittest discover -s tests -p 'test_sprint_g_closure.py'
+          $PY -m unittest discover -s tests -p 'test_sprint_h_closure.py'
       - name: Locked Rust parity tests
         shell: bash
         run: |
@@ -74,7 +75,7 @@ jobs:
           version: v3.16.4
       - name: Install pinned enterprise deps (--require-hashes)
         run: python3 -m pip install --no-cache-dir --require-hashes -r deploy/requirements-enterprise.txt
-      - name: Run 14-battery PG security gauntlet, Helm verification & SBOM check
+      - name: Run 15-battery PG security gauntlet, Helm verification & SBOM check
         env:
           ZEROSTACK_POSTGRES_DSN: "postgresql://zerostack_rel:rel_pg_password_012345@127.0.0.1:5432/zerostack_rel"
         run: |
@@ -221,7 +222,7 @@ jobs:
       id-token: write
       attestations: write
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/checkout@v4
         with:
@@ -289,7 +290,7 @@ jobs:
     permissions:
       id-token: write
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v') && vars.ENABLE_PYPI_PUBLISH == 'true'
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && vars.ENABLE_PYPI_PUBLISH == 'true'
     environment: pypi
     steps:
       - uses: actions/download-artifact@v4
@@ -306,7 +307,7 @@ jobs:
       id-token: write
       attestations: write
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

@@ -49,7 +49,7 @@ jobs:
           PY=$(command -v python3 || command -v python)
           $PY scripts/zerostack-check --audit
 
-      - name: Run ZeroGuard & Sprint B/C/D/E/F/G Unit Suites
+      - name: Run ZeroGuard & Sprint B/C/D/E/F/G/H Unit Suites
         shell: bash
         run: |
           PY=$(command -v python3 || command -v python)
@@ -60,6 +60,7 @@ jobs:
           $PY -m unittest discover -s tests -p 'test_sprint_e_production.py'
           $PY -m unittest discover -s tests -p 'test_sprint_f_closure.py'
           $PY -m unittest discover -s tests -p 'test_sprint_g_closure.py'
+          $PY -m unittest discover -s tests -p 'test_sprint_h_closure.py'
 
   rust-crates:
     name: Rust Parity Tests (locked)
@@ -108,7 +109,7 @@ jobs:
       - name: Install pinned enterprise deps (--require-hashes)
         run: |
           python3 -m pip install --no-cache-dir --require-hashes -r deploy/requirements-enterprise.txt
-      - name: Run real PostgreSQL + JWKS + 14-battery security gauntlet
+      - name: Run real PostgreSQL + JWKS + 15-battery security gauntlet
         env:
           ZEROSTACK_POSTGRES_DSN: "postgresql://zerostack_ci:ci_pg_password_012345@127.0.0.1:5432/zerostack_ci"
         run: |
@@ -117,6 +118,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_sprint_e_production.py'
           python3 -m unittest discover -s tests -p 'test_sprint_f_closure.py'
           python3 -m unittest discover -s tests -p 'test_sprint_g_closure.py'
+          python3 -m unittest discover -s tests -p 'test_sprint_h_closure.py'
           python3 benchmarks/v2_security_gauntlet.py --postgres-dsn "$ZEROSTACK_POSTGRES_DSN" --race-procs 16
 
   wheel-smoke:
@@ -203,6 +205,25 @@ jobs:
           if helm template zs-bad9 deploy/helm/zerostack --set persistence.enabled=true --set otelSidecar.externalOtlpEndpoint=https://siem.example:4318 --set gatewayConfig.verifiedAtMs=1767225600000 --set gatewayConfig.expiresAtMs=1830297600000 --set 'gatewayConfig.approvedProviderCidrs={10.0.0.0/8}' >/dev/null 2>&1; then
             echo "ERROR: Helm must reject externalOtlpEndpoint without otlpEgressCidrs" >&2; exit 1
           fi
+          # Sprint H Helm guards: model override requires pricing; budgetDbPath must stay under /var/lib/zerostack/; reject unexpanded ${...} CIDRs
+          if helm template zs-bad10 deploy/helm/zerostack --set persistence.enabled=true --set gatewayConfig.openaiModel=gpt-4o --set gatewayConfig.verifiedAtMs=1767225600000 --set gatewayConfig.expiresAtMs=1830297600000 --set 'gatewayConfig.approvedProviderCidrs={10.0.0.0/8}' >/dev/null 2>&1; then
+            echo "ERROR: Helm must reject overridden openaiModel without explicit pricing" >&2; exit 1
+          fi
+          if helm template zs-bad11 deploy/helm/zerostack --set persistence.enabled=true --set budgetDbPath=/tmp/budget.db --set gatewayConfig.verifiedAtMs=1767225600000 --set gatewayConfig.expiresAtMs=1830297600000 --set 'gatewayConfig.approvedProviderCidrs={10.0.0.0/8}' >/dev/null 2>&1; then
+            echo "ERROR: Helm must reject budgetDbPath outside /var/lib/zerostack/ when persistence.enabled=true" >&2; exit 1
+          fi
+          if helm template zs-bad12 deploy/helm/zerostack --set persistence.enabled=true --set gatewayConfig.verifiedAtMs=1767225600000 --set gatewayConfig.expiresAtMs=1830297600000 >/dev/null 2>&1; then
+            echo "ERROR: Helm must reject unexpanded ${APPROVED_PROVIDER_CIDR} in networkPolicy" >&2; exit 1
+          fi
+          # Positive render with custom model + explicit pricing
+          helm template zs-ok-price deploy/helm/zerostack \
+            --set persistence.enabled=true \
+            --set gatewayConfig.openaiModel=gpt-4o \
+            --set gatewayConfig.openaiInputMicroUsdPer1k=2500 \
+            --set gatewayConfig.openaiOutputMicroUsdPer1k=10000 \
+            --set gatewayConfig.verifiedAtMs=1767225600000 \
+            --set gatewayConfig.expiresAtMs=1830297600000 \
+            --set 'gatewayConfig.approvedProviderCidrs={10.0.0.0/8}' | grep -q '"input": 2500'
           RENDERED=$(helm template zs-ci deploy/helm/zerostack \
             --set persistence.enabled=true \
             --set gatewayConfig.openaiAccountId=acct-ci \
@@ -292,6 +313,12 @@ jobs:
           fi
           if docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml exec -T postgres psql -U zerostack_app -d zerostack -c "DELETE FROM zs_budget_audit_chain_events;" >/dev/null 2>&1; then
             echo "ERROR: zerostack_app must NOT have DELETE privilege on zs_budget_audit_chain_events" >&2; exit 1
+          fi
+          if docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml exec -T postgres psql -U zerostack_app -d zerostack -c "UPDATE zs_budget_audit_chain_events SET event_hash='tampered';" >/dev/null 2>&1; then
+            echo "ERROR: zerostack_app must NOT be allowed to UPDATE event_hash on zs_budget_audit_chain_events" >&2; exit 1
+          fi
+          if docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml exec -T postgres psql -U zerostack_app -d zerostack -c "UPDATE zs_budget_audit_intents SET payload_json='{}';" >/dev/null 2>&1; then
+            echo "ERROR: zerostack_app must NOT have UPDATE privilege on zs_budget_audit_intents" >&2; exit 1
           fi
           PG_ROWS=$(docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml exec -T postgres psql -U zerostack_admin -d zerostack -tAc "SELECT COUNT(*) FROM zs_budget_scopes WHERE scope_type='org' AND scope_id='default';")
           echo "PG default scope rows: $PG_ROWS"

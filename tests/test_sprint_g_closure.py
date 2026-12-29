@@ -441,6 +441,8 @@ class TestSprintGClosure(unittest.TestCase):
                     "--set", "otelSidecar.externalOtlpEndpoint=https://siem.internal:4318",
                     "--set", "networkPolicy.otlpEgressCidrs={10.20.0.0/16}",
                     "--set", "gatewayConfig.openaiModel=gpt-4.1-mini",
+                    "--set", "gatewayConfig.openaiInputMicroUsdPer1k=400",
+                    "--set", "gatewayConfig.openaiOutputMicroUsdPer1k=1600",
                 ],
                 capture_output=True, text=True,
             )

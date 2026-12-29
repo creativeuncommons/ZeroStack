@@ -59,8 +59,12 @@ gatewayConfig:
   tenantId: "${TENANT_ID}"
   openaiAccountId: "${OPENAI_ACCOUNT_ID}"
   openaiModel: "gpt-4o-mini"
+  openaiInputMicroUsdPer1k: ""
+  openaiOutputMicroUsdPer1k: ""
   anthropicAccountId: ""
   anthropicModel: "claude-sonnet-4-20250514"
+  anthropicInputMicroUsdPer1k: ""
+  anthropicOutputMicroUsdPer1k: ""
   zdrAttestationRef: "${ZDR_ATTESTATION_REF}"
   # REQUIRED: explicit epoch-millisecond timestamps of your own ZDR verification & expiry (no pre-filled defaults).
   verifiedAtMs: ""

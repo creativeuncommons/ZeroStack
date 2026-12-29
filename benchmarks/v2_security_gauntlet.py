@@ -1297,7 +1297,7 @@ def run_v14_sprint_g_closure() -> Dict[str, Any]:
                 retention_policy=RetentionPolicy((att_az,)),
                 route_selector=lambda p, b, np="": "az-r" if np == az_path else "",
                 route_account_resolver=lambda r: "acct",
-                upstream_transport=lambda r, p, b, h: UpstreamAttemptResult(200, {"output": []}, {}),
+                upstream_transport=lambda r, p, b, h: UpstreamAttemptResult(status=200, headers={}, body={"output": []}),
                 stream_transport=lambda r, p, b, h: iter([{"type": "response.output_text.delta", "delta": "ok"}]),
                 transport_enforces_egress=True,
                 guard_engine=zg,
@@ -1334,6 +1334,103 @@ def run_v14_sprint_g_closure() -> Dict[str, Any]:
     }
 
 
+def run_v15_sprint_h_closure() -> Dict[str, Any]:
+    """Battery 15 (Sprint H): positive cloud/Responses allowlists, base64/leading-space URL blocks, Azure /responses stream unmask, budget no-leak & post-mask ZeroGuard."""
+    from ecosystem_loader import zeroguard, zeroleak
+    from gateway_v2 import (
+        GatewayV2Dispatcher,
+        GatewayValidationError,
+        UpstreamAttemptResult,
+        validate_bedrock_converse_request,
+        validate_openai_responses_request,
+        validate_vertex_request,
+    )
+    from retention_policy import RetentionAttestation, RetentionPolicy
+    from zeroleak_v2 import ThreeRepMasker
+    from budget_v2 import BudgetLedgerV2
+
+    blocked = 0
+    for fn in (
+        lambda: validate_openai_responses_request({"model": "gpt-4o", "input": [{"type": "input_image", "image_url": " https://evil.example/a.png"}]}),
+        lambda: validate_openai_responses_request({"model": "gpt-4o", "tools": [{"type": "web_search_preview_2025_03_11"}], "input": "x"}),
+        lambda: validate_openai_responses_request({"model": "gpt-4o", "input": [{"type": "input_file", "file_data": "AAEC"}]}),
+        lambda: validate_bedrock_converse_request({"messages": [{"role": "user", "content": [{"image": {"source": {"bytes": "AAEC"}}}]}]}, "/model/m/converse"),
+        lambda: validate_vertex_request({"contents": [], "tools": [{"googleMaps": {}}]}, "/v1/projects/p/locations/u/publishers/g/models/m:generateContent"),
+        lambda: validate_vertex_request({"contents": [{"parts": [{"inlineData": {"mimeType": "image/png", "data": "AAEC"}}]}]}, "/v1/projects/p/locations/u/publishers/g/models/m:generateContent"),
+    ):
+        try:
+            fn()
+        except GatewayValidationError:
+            blocked += 1
+
+    masker = ThreeRepMasker(zeroleak.ZeroLeak())
+    now_ms = 1_767_225_600_000
+    az_r = "/openai/deployments/d/responses"
+    att = RetentionAttestation(
+        route_id="az-r", provider="azure_openai", protocol="azure_openai",
+        endpoint=az_r, model="gpt-4o-mini",
+        region="eastus", account_or_project="acct", owner="sec",
+        zdr_contractual_attestation_ref="zdr", verified_at_ms=now_ms - 1000, expires_at_ms=now_ms + 60_000,
+        feature_eligibility=frozenset({"azure_openai", "streaming"}),
+    )
+    disp = GatewayV2Dispatcher(
+        retention_policy=RetentionPolicy((att,)),
+        route_selector=lambda p, b, np="": "az-r",
+        route_account_resolver=lambda r: "acct",
+        stream_transport=lambda r, p, b, h: iter([
+            {"type": "response.output_text.delta", "output_index": 0, "content_index": 0, "delta": "[EMA"},
+            {"type": "response.output_text.delta", "output_index": 0, "content_index": 0, "delta": "IL_1]"},
+        ]),
+        transport_enforces_egress=True,
+        masker=masker,
+        disclosure_authorizer=lambda _t, _tok, _fk: True,
+        require_auth=False,
+        allow_unbudgeted=True,
+        clock_ms=lambda: now_ms,
+    )
+    os_r = disp.open_stream("POST", f"{az_r}?api-version=2025-03-01-preview", {"input": "alice@acme.org", "stream": True})
+    stream_unmask_ok = isinstance(os_r, tuple) and "alice@acme.org" in "".join(e.get("delta", "") for e in list(os_r[1]))
+    if isinstance(os_r, tuple):
+        os_r[3](True, None, [])
+
+    with tempfile.TemporaryDirectory() as td:
+        led = BudgetLedgerV2(str(Path(td) / "b.db"), single_coordinator=True)
+        led.configure_scope("org", "default", 50_000)
+        hooks = {
+            "reserve": lambda _b, _r, _id: led.reserve({"org": "default"}, 5_000).reservation_id,
+            "dispatch": lambda tok, rid, _id: led.mark_dispatched(tok, audit_intent={"route": rid}),
+            "release": lambda tok: led.release(tok),
+            "settle": lambda tok, _b, _r="": led.settle(tok, 0),
+            "mark_unknown_outcome": lambda tok, rsn: led.mark_unknown_outcome(tok, rsn),
+        }
+        oa_att = RetentionAttestation(
+            route_id="oa", provider="openai", protocol="openai", endpoint="/v1/chat/completions", model="gpt-4o-mini",
+            region="us", account_or_project="acct", owner="sec", zdr_contractual_attestation_ref="zdr",
+            verified_at_ms=now_ms - 1000, expires_at_ms=now_ms + 60_000, feature_eligibility=frozenset({"chat_completions"}),
+        )
+        d429 = GatewayV2Dispatcher(
+            retention_policy=RetentionPolicy((oa_att,)),
+            route_selector=lambda p, b, np="": "oa",
+            route_account_resolver=lambda r: "acct",
+            upstream_transport=lambda r, p, b, h: UpstreamAttemptResult(status=429, headers={}, body={"err": "rate"}, first_byte_received=True, error="rate"),
+            request_accounting_hooks=hooks,
+            transport_enforces_egress=True,
+            masker=masker,
+            require_auth=False,
+            clock_ms=lambda: now_ms,
+        )
+        r429 = d429.dispatch("POST", "/v1/chat/completions", {"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "hi"}]})
+        no_leak_ok = (r429.status == 429 and led.get_scope_balance("org", "default")["reserved_micro_usd"] == 0)
+        led.close()
+
+    return {
+        "allowlist_and_media_blocks": f"{blocked}/6",
+        "azure_responses_stream_unmask_ok": stream_unmask_ok,
+        "non_stream_429_budget_no_leak": no_leak_ok,
+        "passed": all((blocked == 6, stream_unmask_ok, no_leak_ok)),
+    }
+
+
 def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[str, Any]:
     t0 = time.perf_counter()
     v1 = run_v1_sql_attack_battery(postgres_dsn)
@@ -1350,7 +1447,8 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
     v12 = run_v12_sprint_e_production_hardening()
     v13 = run_v13_sprint_f_closure()
     v14 = run_v14_sprint_g_closure()
-    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14))
+    v15 = run_v15_sprint_h_closure()
+    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15))
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "postgres_enabled": bool(postgres_dsn),
@@ -1370,6 +1468,7 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
             "v12_sprint_e_production_hardening": v12,
             "v13_sprint_f_closure": v13,
             "v14_sprint_g_closure": v14,
+            "v15_sprint_h_closure": v15,
         },
         "passed": overall,
     }
