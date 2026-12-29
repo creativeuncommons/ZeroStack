@@ -183,8 +183,11 @@ class TestSprintIClosure(unittest.TestCase):
 
             # 1. Dispatch persisted DURABLY ON DISK BEFORE upstream_transport runs!
             def _tx_check(r, p, b, h):
-                with sqlite3.connect(str(Path(td) / "b.db")) as chk:
+                chk = sqlite3.connect(str(Path(td) / "b.db"))
+                try:
                     row = chk.execute("SELECT state FROM budget_reservations LIMIT 1").fetchone()
+                finally:
+                    chk.close()
                 seen_states_in_transport.append(row[0] if row else "")
                 return UpstreamAttemptResult(status=200, headers={}, body={"_zero_cost_settle": True})
 

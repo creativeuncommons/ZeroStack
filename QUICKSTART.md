@@ -207,7 +207,7 @@ rows = sql.query("SELECT id, region FROM orders LIMIT 25")
 docker_args = AgentContainerProfile(image="ghcr.io/creativeuncommons/zerostack:v2.1.0-enterprise", runtime="runsc").build_docker_args()
 ```
 
-Run the 15-battery security, multi-DB & Sprints B–H gateway/SSE/setup gauntlet and 4-tier SLA benchmarks locally (`0 CU`):
+Run the 16-battery security, multi-DB & Sprints B–I gateway/SSE/setup gauntlet and 4-tier SLA benchmarks locally (`0 CU`):
 ```bash
 python3 benchmarks/v2_security_gauntlet.py --race-procs 16
 python3 benchmarks/v2_sla_benchmarks.py
