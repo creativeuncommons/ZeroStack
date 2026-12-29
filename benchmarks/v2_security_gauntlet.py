@@ -1431,6 +1431,55 @@ def run_v15_sprint_h_closure() -> Dict[str, Any]:
     }
 
 
+def run_v16_sprint_i_closure() -> Dict[str, Any]:
+    """Battery 16 (Sprint I): real Responses event names, unconditional media/systemTool blocks, budget ceilings, EGRESS_POST_SEND_IO, Vertex OpenAPI streaming."""
+    from egress_policy import EgressPostFirstByteError
+    from gateway_v2 import (
+        GatewayV2Dispatcher,
+        GatewayValidationError,
+        _CloudEventStreamUnmasker,
+        validate_bedrock_converse_request,
+        validate_openai_responses_request,
+    )
+    from zeroleak_v2 import ThreeRepMasker
+    from zerostack.gateway_runner import estimate_request_micro_usd
+
+    masker = ThreeRepMasker(zeroleak.ZeroLeak())
+    tid = "g-v16"
+    mv = masker.engine.vault.get_or_create_token(tid, 'a "b" \\ c', "SECRET")
+    u = _CloudEventStreamUnmasker(masker.engine, tid, "openai_responses", disclosure_authorizer=lambda _t, _tok, _fk: True)
+    s = json.dumps({"v": mv}, separators=(",", ":"))
+    u.process_event({"type": "response.function_call_arguments.delta", "output_index": 0, "item_id": "i1", "delta": s[: len(s) // 2]})
+    u.process_event({"type": "response.function_call_arguments.delta", "output_index": 0, "item_id": "i1", "delta": s[len(s) // 2 :]})
+    evs = u.process_event({"type": "response.function_call_arguments.done", "output_index": 0, "item_id": "i1"})
+    resp_ev_ok = len(evs) == 2 and json.loads(evs[1]["arguments"])["v"] == 'a "b" \\ c'
+
+    blocked = 0
+    for fn in (
+        lambda: validate_openai_responses_request({"model": "gpt-4o-mini", "input": [{"image_url": "ht\ttps://evil/x"}]}),
+        lambda: validate_openai_responses_request({"model": "gpt-4o-mini", "input": [{"type": "input_audio", "input_audio": {"data": "AA"}}]}),
+        lambda: validate_bedrock_converse_request({"messages": [], "toolConfig": {"tools": [{"systemTool": {"name": "nova"}}]}}, "/model/m/converse"),
+        lambda: validate_bedrock_converse_request({"messages": [{"role": "user", "content": [{"image": {"format": "png"}}]}]}, "/model/m/converse"),
+    ):
+        try:
+            fn()
+        except GatewayValidationError as exc:
+            if exc.status == 403:
+                blocked += 1
+
+    ceil_ok = (
+        estimate_request_micro_usd({"max_output_tokens": 4096}, {"input": 3000, "output": 15000}) >= 4096 * 15
+        and estimate_request_micro_usd({"messages": []}, {"input": 3000, "output": 15000}) >= 16384 * 15
+    )
+
+    return {
+        "responses_real_event_name_json_ok": resp_ev_ok,
+        "media_and_system_tool_blocks": f"{blocked}/4",
+        "budget_ceiling_ok": ceil_ok,
+        "passed": all((resp_ev_ok, blocked == 4, ceil_ok)),
+    }
+
+
 def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[str, Any]:
     t0 = time.perf_counter()
     v1 = run_v1_sql_attack_battery(postgres_dsn)
@@ -1448,7 +1497,8 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
     v13 = run_v13_sprint_f_closure()
     v14 = run_v14_sprint_g_closure()
     v15 = run_v15_sprint_h_closure()
-    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15))
+    v16 = run_v16_sprint_i_closure()
+    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16))
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "postgres_enabled": bool(postgres_dsn),
@@ -1469,6 +1519,7 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
             "v13_sprint_f_closure": v13,
             "v14_sprint_g_closure": v14,
             "v15_sprint_h_closure": v15,
+            "v16_sprint_i_closure": v16,
         },
         "passed": overall,
     }

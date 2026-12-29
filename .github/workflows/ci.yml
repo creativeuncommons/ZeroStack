@@ -61,6 +61,7 @@ jobs:
           $PY -m unittest discover -s tests -p 'test_sprint_f_closure.py'
           $PY -m unittest discover -s tests -p 'test_sprint_g_closure.py'
           $PY -m unittest discover -s tests -p 'test_sprint_h_closure.py'
+          $PY -m unittest discover -s tests -p 'test_sprint_i_closure.py'
 
   rust-crates:
     name: Rust Parity Tests (locked)
@@ -109,7 +110,7 @@ jobs:
       - name: Install pinned enterprise deps (--require-hashes)
         run: |
           python3 -m pip install --no-cache-dir --require-hashes -r deploy/requirements-enterprise.txt
-      - name: Run real PostgreSQL + JWKS + 15-battery security gauntlet
+      - name: Run real PostgreSQL + JWKS + 16-battery security gauntlet
         env:
           ZEROSTACK_POSTGRES_DSN: "postgresql://zerostack_ci:ci_pg_password_012345@127.0.0.1:5432/zerostack_ci"
         run: |
@@ -119,6 +120,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_sprint_f_closure.py'
           python3 -m unittest discover -s tests -p 'test_sprint_g_closure.py'
           python3 -m unittest discover -s tests -p 'test_sprint_h_closure.py'
+          python3 -m unittest discover -s tests -p 'test_sprint_i_closure.py'
           python3 benchmarks/v2_security_gauntlet.py --postgres-dsn "$ZEROSTACK_POSTGRES_DSN" --race-procs 16
 
   wheel-smoke:
@@ -266,15 +268,16 @@ jobs:
           echo "CANARY_SECRET=should-not-bake" > deploy/.env
           echo "CANARY_PEM" > deploy/config/canary.pem
           echo "CANARY_DB" > deploy/canary.db
-          trap 'rm -f deploy/.env deploy/config/canary.pem deploy/canary.db; rmdir deploy/config 2>/dev/null || true' EXIT
+          echo '{"keys":[]}' > deploy/config/keyring.json
+          trap 'rm -f deploy/.env deploy/config/canary.pem deploy/canary.db deploy/config/keyring.json; rmdir deploy/config 2>/dev/null || true' EXIT
           docker build --target base -f deploy/Dockerfile -t zerostack:ci-base .
           docker build --target enterprise -f deploy/Dockerfile -t zerostack:ci-ent .
           for IMG in zerostack:ci-base zerostack:ci-ent; do
-            if docker run --rm --entrypoint /bin/sh "$IMG" -c 'test -e /app/deploy/.env || test -e /app/deploy/config/canary.pem || test -e /app/deploy/canary.db'; then
+            if docker run --rm --entrypoint /bin/sh "$IMG" -c 'test -e /app/deploy/.env || test -e /app/deploy/config/canary.pem || test -e /app/deploy/canary.db || test -e /app/deploy/config/keyring.json'; then
               echo "ERROR: Nested secret canary leaked into $IMG" >&2; exit 1
             fi
           done
-          rm -f deploy/.env deploy/config/canary.pem deploy/canary.db
+          rm -f deploy/.env deploy/config/canary.pem deploy/canary.db deploy/config/keyring.json
           rmdir deploy/config 2>/dev/null || true
           trap - EXIT
           mkdir -p /tmp/zs_cfg

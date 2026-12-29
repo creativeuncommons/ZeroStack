@@ -142,15 +142,37 @@ def resolve_env_placeholders(obj: Any, env: Mapping[str, str]) -> Tuple[Any, Lis
     return _walk(obj), missing
 
 
-def estimate_request_micro_usd(body: Mapping[str, Any], pricing: Mapping[str, int]) -> int:
-    """Estimate a conservative micro-USD reservation ceiling from request text + max_tokens."""
-    raw_len = len(json.dumps(body, separators=(",", ":"), ensure_ascii=False))
-    est_in_tokens = max(1, (raw_len + 3) // 4)
-    max_out = body.get("max_tokens") or body.get("max_completion_tokens") or 512
+def estimate_request_micro_usd(
+    body: Mapping[str, Any],
+    pricing: Mapping[str, int],
+    *,
+    default_max_output_tokens: int = 16384,
+) -> int:
+    """Estimate a conservative micro-USD reservation ceiling across all supported protocols."""
+    raw_bytes = len(json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+    est_in_tokens = max(1, (raw_bytes + 1) // 2)
+    raw_max_out: Any = (
+        body.get("max_tokens")
+        or body.get("max_completion_tokens")
+        or body.get("max_output_tokens")
+    )
+    if raw_max_out is None and isinstance(body.get("inferenceConfig"), Mapping):
+        raw_max_out = body["inferenceConfig"].get("maxTokens")
+    if raw_max_out is None and isinstance(body.get("generationConfig"), Mapping):
+        raw_max_out = body["generationConfig"].get("maxOutputTokens")
+    if raw_max_out is None and isinstance(body.get("generation_config"), Mapping):
+        raw_max_out = body["generation_config"].get("max_output_tokens")
+    if raw_max_out is None:
+        raw_max_out = default_max_output_tokens
     try:
-        est_out_tokens = max(1, min(int(max_out), 16384))
+        est_out_tokens = max(1, min(int(raw_max_out), 131072))
     except (TypeError, ValueError):
-        est_out_tokens = 512
+        est_out_tokens = max(1, int(default_max_output_tokens))
+    thinking = body.get("thinking")
+    if isinstance(thinking, Mapping):
+        tb = thinking.get("budget_tokens")
+        if type(tb) is int and tb > est_out_tokens:
+            est_out_tokens = min(tb, 131072)
     in_rate = max(1, int(pricing.get("input", _DEFAULT_PRICING["input"])))
     out_rate = max(1, int(pricing.get("output", _DEFAULT_PRICING["output"])))
     cost = ((est_in_tokens * in_rate) + (est_out_tokens * out_rate) + 999) // 1000
@@ -163,7 +185,7 @@ def compute_usage_micro_usd(
     *,
     fallback_micro_usd: int = 1,
 ) -> int:
-    """Extract real token usage (OpenAI/Anthropic/Azure/Bedrock/Vertex) into integer micro-USD."""
+    """Extract real token usage (OpenAI/Responses/Anthropic/Azure/Bedrock/Vertex) into integer micro-USD."""
     in_tok = 0
     out_tok = 0
     if isinstance(payload_or_events, Mapping):
@@ -176,10 +198,16 @@ def compute_usage_micro_usd(
         for ev in payload_or_events:
             if not isinstance(ev, Mapping):
                 continue
-            usage = ev.get("usage") or (ev.get("message", {}) or {}).get("usage") or (ev.get("metadata", {}) or {}).get("usage")
+            usage = (
+                ev.get("usage")
+                or ev.get("usageMetadata")
+                or (ev.get("response") if isinstance(ev.get("response"), Mapping) else {}).get("usage")
+                or (ev.get("message") if isinstance(ev.get("message"), Mapping) else {}).get("usage")
+                or (ev.get("metadata") if isinstance(ev.get("metadata"), Mapping) else {}).get("usage")
+            )
             if isinstance(usage, Mapping):
-                in_tok = max(in_tok, int(usage.get("prompt_tokens") or usage.get("input_tokens") or usage.get("inputTokens") or 0))
-                out_tok = max(out_tok, int(usage.get("completion_tokens") or usage.get("output_tokens") or usage.get("outputTokens") or 0))
+                in_tok = max(in_tok, int(usage.get("prompt_tokens") or usage.get("input_tokens") or usage.get("inputTokens") or usage.get("promptTokenCount") or 0))
+                out_tok = max(out_tok, int(usage.get("completion_tokens") or usage.get("output_tokens") or usage.get("outputTokens") or usage.get("candidatesTokenCount") or 0))
             chars += len(json.dumps(ev, separators=(",", ":")))
         if in_tok == 0 and out_tok == 0 and chars > 0:
             out_tok = max(1, chars // 16)
@@ -981,9 +1009,12 @@ def build_gateway_from_config_dir(
         # Load budget_policy.json scopes cleanly
         bp_file = cfg_path / "budget_policy.json"
         bp_scopes = {}
+        default_max_out = 16384
         if bp_file.exists():
             bp_raw = _load_json(bp_file)
             bp_scopes = bp_raw.get("scopes") or {}
+            if "default_max_output_tokens" in bp_raw:
+                default_max_out = max(1, int(bp_raw["default_max_output_tokens"]))
         org_limit = int(bp_scopes.get("org_limit_micro_usd", 500_000_000))
         team_limit = int(bp_scopes["team_limit_micro_usd"]) if "team_limit_micro_usd" in bp_scopes else None
         principal_limit = int(bp_scopes["principal_limit_micro_usd"]) if "principal_limit_micro_usd" in bp_scopes else None
@@ -1030,7 +1061,11 @@ def build_gateway_from_config_dir(
 
         def _reserve_budget(payload_or_est: Any, rid: str, identity: Any) -> Optional[str]:
             est = (
-                estimate_request_micro_usd(payload_or_est, _pricing_for(rid))
+                estimate_request_micro_usd(
+                    payload_or_est,
+                    _pricing_for(rid),
+                    default_max_output_tokens=default_max_out,
+                )
                 if isinstance(payload_or_est, Mapping)
                 else max(1, int(payload_or_est) if payload_or_est else 1000)
             )
@@ -1045,11 +1080,12 @@ def build_gateway_from_config_dir(
             with reserved_lock:
                 return reserved_estimates.pop(tok, 1)
 
+        def _settle_zero_budget(tok: str, _rid: str = "") -> None:
+            _pop_est(tok)
+            ledger.settle(tok, 0)
+
         def _settle_budget(tok: str, events_or_body: Any, rid: str = "") -> None:
             est = _pop_est(tok)
-            if isinstance(events_or_body, Mapping) and events_or_body.get("_zero_cost_settle") is True:
-                ledger.settle(tok, 0)
-                return
             actual = compute_usage_micro_usd(
                 events_or_body,
                 _pricing_for(rid),
@@ -1070,6 +1106,7 @@ def build_gateway_from_config_dir(
             "dispatch": lambda tok, rid, _id: ledger.mark_dispatched(tok, audit_intent={"route": rid, "stream": True}),
             "release": _release_budget,
             "settle": _settle_budget,
+            "settle_zero": _settle_zero_budget,
             "mark_unknown_outcome": _unknown_budget,
         }
         request_hooks = {
@@ -1077,6 +1114,7 @@ def build_gateway_from_config_dir(
             "dispatch": lambda tok, rid, _id: ledger.mark_dispatched(tok, audit_intent={"route": rid, "stream": False}),
             "release": _release_budget,
             "settle": _settle_budget,
+            "settle_zero": _settle_zero_budget,
             "mark_unknown_outcome": _unknown_budget,
         }
 

@@ -39,6 +39,7 @@ jobs:
           $PY -m unittest discover -s tests -p 'test_sprint_f_closure.py'
           $PY -m unittest discover -s tests -p 'test_sprint_g_closure.py'
           $PY -m unittest discover -s tests -p 'test_sprint_h_closure.py'
+          $PY -m unittest discover -s tests -p 'test_sprint_i_closure.py'
       - name: Locked Rust parity tests
         shell: bash
         run: |
@@ -75,7 +76,7 @@ jobs:
           version: v3.16.4
       - name: Install pinned enterprise deps (--require-hashes)
         run: python3 -m pip install --no-cache-dir --require-hashes -r deploy/requirements-enterprise.txt
-      - name: Run 15-battery PG security gauntlet, Helm verification & SBOM check
+      - name: Run 16-battery PG security gauntlet, Helm verification & SBOM check
         env:
           ZEROSTACK_POSTGRES_DSN: "postgresql://zerostack_rel:rel_pg_password_012345@127.0.0.1:5432/zerostack_rel"
         run: |

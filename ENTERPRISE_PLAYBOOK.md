@@ -62,12 +62,12 @@ Most enterprise AI architectures today rely on a fragile **"dependency house of 
 | Operational Dimension | Fragmented Market Stack (Presidio + LiteLLM + Langfuse + Temporal) | ZeroStack Enterprise Standard | The ZeroStack Advantage |
 | :--- | :--- | :--- | :--- |
 | **External Dependencies** | **120–180 packages** (PyTorch, transformers, pydantic, anyio, httpx, etc.) | **0 packages** (100% Python Standard Library) | **Zero supply-chain risk.** Installs in seconds without pip conflicts. |
-| **Per-Turn Added Latency** | **250–550 ms** (Neural NER + network pings + proxy overhead) | **0.91 ms (p50) / 1.35 ms (p95)** across all 6 engines | **150x to 400x faster execution.** Real-time response for high-throughput apps. |
+| **Per-Turn Added Latency** | **250–550 ms** (Neural NER + network pings + proxy overhead) | **0.782 ms (p50) / 1.080 ms (p95)** across all 6 engines | **150x to 400x faster execution.** Real-time response for high-throughput apps. |
 | **Memory Footprint (RSS)** | **1.8 GB – 3.2 GB** (ML model checkpoints + tensor runtimes) | **< 35 MB** total resident memory | Runs on edge microVMs, AWS Lambda, serverless containers, or air-gapped enclaves. |
-| **Deterministic Policy & Hook Plane** | Prompt-only markdown rules or external OPA/SaaS guardrails | **ZeroGuard** (`21.5 μs` Python / `4 ms` Rust CLI) | Enforces shell lexing, surrogate egress blocks, retry breakers, and anti-weakening CI diffs. |
+| **Deterministic Policy & Hook Plane** | Prompt-only markdown rules or external OPA/SaaS guardrails | **ZeroGuard** (`22.0 μs` Python / `4 ms` Rust CLI) | Enforces shell lexing, surrogate egress blocks, retry breakers, and anti-weakening CI diffs. |
 | **Air-Gap / VPC Deployment** | **Fails.** Demands remote model downloads and cloud telemetry endpoints. | **Native.** Zero outbound socket connections or external telemetry leaks. | 100% compliant with high-security bank, defense, and healthcare air-gaps. |
 | **State Machine Durability** | Demands external Go/Java cluster (Temporal) or external Postgres DB. | Embedded atomic **SQLite WAL** with cryptographic SHA-256 event chaining. | Instant sub-5ms crash rehydration with zero external server infrastructure. |
-| **Tool Catalog Optimization** | None. Stuffs 50–200 tools into LLM prompt ($$$ token cost + context dilution). | **BM25 Inverted Index**: Prunes 1,000 tools to top-5 in **0.27 ms**. | **40%–70% lower model inference token costs.** |
+| **Tool Catalog Optimization** | None. Stuffs 50–200 tools into LLM prompt ($$$ token cost + context dilution). | **BM25 Inverted Index**: Prunes 1,000 tools to top-5 in **0.277 ms**. | **40%–70% lower model inference token costs.** |
 | **PII Tokenization & Vault** | One-way masking or complex external token vaults with database dependencies. | Ephemeral in-memory vault with **sub-millisecond bidirectional restitution**. | 100% roundtrip accuracy with zero raw secrets written to disk logs. |
 
 ---
@@ -404,7 +404,7 @@ pipeline = ZeroStackPipeline(cfg)
 To audit the complete suite in your CI/CD pipeline or before deployment:
 
 ```bash
-# 1. Run all 37 unit, integration, multi-process, and storage adapter tests across Phases 1 to 7
+# 1. Run all unit, integration, multi-process, and storage adapter tests across Phases 1 to 8
 python3 -m unittest discover -s tests/
 
 # 2. Run high-concurrency, multi-process & Postgres adapter stress suite
