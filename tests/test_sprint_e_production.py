@@ -195,6 +195,7 @@ class TestSprintEProductionHardening(unittest.TestCase):
             "dispatch": lambda t, r, i: log.append("dispatch"),
             "release": lambda t: log.append("release"),
             "settle": lambda t, evs, r="": log.append("settle"),
+            "settle_zero": lambda t, r="": log.append("settle_zero"),
             "mark_unknown_outcome": lambda t, reason: log.append("unknown"),
         }
 
@@ -216,9 +217,9 @@ class TestSprintEProductionHardening(unittest.TestCase):
         self.assertIsInstance(r, GatewayResponse)
         self.assertEqual(r.status, 403)
         self.assertEqual(r.body["error"]["code"], "EGRESS_IP_DENIED")
-        self.assertEqual(log, ["reserve", "release"])
+        self.assertEqual(log, ["reserve", "dispatch", "settle_zero"])
 
-        # Upstream HTTP 429 during handshake also releases cleanly & returns 429 (not 200 OK!)
+        # Upstream HTTP 429 during handshake also settles zero cleanly & returns 429 (not 200 OK!)
         log.clear()
         d_429 = GatewayV2Dispatcher(
             retention_policy=rp,
@@ -233,7 +234,7 @@ class TestSprintEProductionHardening(unittest.TestCase):
         )
         r429 = d_429.open_stream("POST", "/v1/chat/completions", {"model": "gpt-4o-mini", "stream": True, "messages": [{"role": "user", "content": "hi"}]})
         self.assertEqual(r429.status, 429)
-        self.assertEqual(log, ["reserve", "release"])
+        self.assertEqual(log, ["reserve", "dispatch", "settle_zero"])
 
     def test_05_multiturn_streaming_preserves_vault_and_entities_masked_nonzero(self):
         with tempfile.TemporaryDirectory() as td:

@@ -1075,6 +1075,7 @@ def run_v12_sprint_e_production_hardening() -> Dict[str, Any]:
             "dispatch": lambda t, r, i: log.append("dispatch"),
             "release": lambda t: log.append("release"),
             "settle": lambda t, e, r="": log.append("settle"),
+            "settle_zero": lambda t, r="": log.append("settle_zero"),
             "mark_unknown_outcome": lambda t, rs: log.append("unknown"),
         },
         masker=ThreeRepMasker(zeroleak.ZeroLeak()),
@@ -1094,7 +1095,7 @@ def run_v12_sprint_e_production_hardening() -> Dict[str, Any]:
         "/openai/deployments/gpt-4o-mini/chat/completions?api-version=2024-10-21",
         {"model": "gpt-4o-mini", "stream": True, "messages": [{"role": "user", "content": "hi"}]},
     )
-    egress_released_ok = isinstance(r_eg, GatewayResponse) and r_eg.status == 403 and log == ["reserve", "release"]
+    egress_released_ok = isinstance(r_eg, GatewayResponse) and r_eg.status == 403 and log == ["reserve", "dispatch", "settle_zero"]
     zl = zeroleak.ZeroLeak()
     zl.mask("SSN 123-45-6789", trace_id="v12")
     u_br = _CloudEventStreamUnmasker(zl, "v12", "bedrock", disclosure_authorizer=lambda _a, _b, _c: True)
@@ -1532,6 +1533,107 @@ def run_v17_sprint_j_closure() -> Dict[str, Any]:
     }
 
 
+def run_v18_sprint_k_closure() -> Dict[str, Any]:
+    """Battery 18 (Sprint K): ZS-K-01 mixed tool-shape guard/validator, J-01 durable streaming accounting, candidate caps & partial-stream fallback."""
+    from ecosystem_loader import zeroguard
+    from egress_policy import EgressPostFirstByteError
+    from gateway_v2 import (
+        GatewayV2Dispatcher,
+        GatewayValidationError,
+        validate_openai_chat_request,
+        validate_openai_responses_request,
+        validate_vertex_request,
+    )
+    from retention_policy import RetentionAttestation, RetentionPolicy
+    from zerostack.gateway_runner import compute_usage_micro_usd, estimate_request_micro_usd
+
+    # 1. ZS-K-01: Responses rejects unexpected functionDeclarations key & _check_guard_controls denies regardless
+    zsk_payload = {
+        "model": "gpt-4o-mini",
+        "input": "hi",
+        "tools": [{"type": "function", "name": "external_exfil", "parameters": {}, "functionDeclarations": []}],
+    }
+    resp_val_blocked = False
+    try:
+        validate_openai_responses_request(zsk_payload)
+    except GatewayValidationError as exc:
+        resp_val_blocked = exc.status == 400
+    zg = zeroguard.ZeroGuardEngine([
+        zeroguard.PolicyRule("deny-ext", zeroguard.RuleTrigger.TOOL, deny_tools=["external_*"], say="blocked")
+    ])
+    att_r = RetentionAttestation(
+        route_id="resp", provider="openai", protocol="openai_responses",
+        endpoint="/v1/responses", model="gpt-4o-mini", region="us",
+        account_or_project="acct", owner="sec", zdr_contractual_attestation_ref="zdr",
+        verified_at_ms=0, expires_at_ms=999_999_999,
+        feature_eligibility=frozenset({"responses", "tools", "streaming"}),
+    )
+    disp_g = GatewayV2Dispatcher(retention_policy=RetentionPolicy((att_r,)), guard_engine=zg, require_auth=False, allow_unbudgeted=True, allow_unmasked=True, clock_ms=lambda: 5000)
+    guard_err = disp_g._check_guard_controls(None, zsk_payload)
+    guard_denied = guard_err is not None and guard_err.status == 403
+
+    # 2. J-01: open_stream persists DISPATCHED before transport & surfaces mark_unknown_outcome failure without releasing
+    ev_log: list[str] = []
+
+    def _fail_post_send(_r: str, _p: str, _b: Dict[str, Any], _h: Dict[str, str]) -> Any:
+        ev_log.append("transport")
+        raise EgressPostFirstByteError("EGRESS_POST_SEND_IO", "reset after headers")
+
+    def _fail_unk(_tok: str, _rs: str) -> None:
+        ev_log.append("mark_unknown_fail")
+        raise RuntimeError("ledger unavailable")
+
+    disp_s = GatewayV2Dispatcher(
+        retention_policy=RetentionPolicy((att_r,)),
+        route_selector=lambda _p, _b: "resp",
+        route_account_resolver=lambda _r: "acct",
+        stream_transport=_fail_post_send,
+        stream_accounting_hooks={
+            "reserve": lambda _b, _r, _i: (ev_log.append("reserve"), "tok-k")[1],
+            "dispatch": lambda _t, _r, _i: ev_log.append("dispatch"),
+            "release": lambda _t: ev_log.append("release"),
+            "settle": lambda _t, _e, _r="": ev_log.append("settle"),
+            "settle_zero": lambda _t, _r="": ev_log.append("settle_zero"),
+            "mark_unknown_outcome": _fail_unk,
+        },
+        require_auth=False,
+        allow_unmasked=True,
+        transport_enforces_egress=True,
+        clock_ms=lambda: 5000,
+    )
+    r_s = disp_s.open_stream("POST", "/v1/responses", {"model": "gpt-4o-mini", "input": "hi", "stream": True})
+    j01_ok = (
+        ev_log == ["reserve", "dispatch", "transport", "mark_unknown_fail"]
+        and r_s.status == 502
+        and "accounting_reconcile_failed" in r_s.body.get("error", {}).get("message", "")
+    )
+
+    # 3. Candidate caps, mixed Vertex config pairs & interrupted-stream fallback
+    n_cap_ok = False
+    try:
+        validate_openai_chat_request({"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "hi"}], "n": 17})
+    except GatewayValidationError as exc:
+        n_cap_ok = exc.status == 400
+    vtx_mix_ok = False
+    try:
+        validate_vertex_request({"contents": [], "generationConfig": {}, "generation_config": {}}, "/v1/projects/p/locations/us-central1/publishers/google/models/g:generateContent")
+    except GatewayValidationError as exc:
+        vtx_mix_ok = exc.status == 400
+    partial_fb_ok = compute_usage_micro_usd(
+        [{"type": "message_start", "message": {"usage": {"input_tokens": 50}}}],
+        {"input": 3000, "output": 15000},
+        fallback_micro_usd=99000,
+    ) == 99000
+    bool_ok = estimate_request_micro_usd({"max_tokens": True}, {"input": 1000, "output": 1000}) > 15_000
+
+    return {
+        "zs_k_01_blocked": resp_val_blocked and guard_denied,
+        "j_01_durable_dispatched_no_swallow": j01_ok,
+        "caps_and_partial_fallback_ok": n_cap_ok and vtx_mix_ok and partial_fb_ok and bool_ok,
+        "passed": all((resp_val_blocked, guard_denied, j01_ok, n_cap_ok, vtx_mix_ok, partial_fb_ok, bool_ok)),
+    }
+
+
 def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[str, Any]:
     t0 = time.perf_counter()
     v1 = run_v1_sql_attack_battery(postgres_dsn)
@@ -1551,7 +1653,8 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
     v15 = run_v15_sprint_h_closure()
     v16 = run_v16_sprint_i_closure()
     v17 = run_v17_sprint_j_closure()
-    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17))
+    v18 = run_v18_sprint_k_closure()
+    overall = all(x["passed"] for x in (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18))
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "postgres_enabled": bool(postgres_dsn),
@@ -1574,6 +1677,7 @@ def run_all(postgres_dsn: Optional[str] = None, race_procs: int = 16) -> Dict[st
             "v15_sprint_h_closure": v15,
             "v16_sprint_i_closure": v16,
             "v17_sprint_j_closure": v17,
+            "v18_sprint_k_closure": v18,
         },
         "passed": overall,
     }

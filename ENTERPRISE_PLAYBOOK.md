@@ -45,7 +45,7 @@ Most enterprise AI architectures today rely on a fragile **"dependency house of 
 |                               |       (Fast-path execution with CAS caching)      |
 |                               v                                                   |
 |  6. State Persist ---> [ ZeroLoop ]  Commit-Before-Step SQLite WAL Machine        |
-|                               |       (Crash-proof, sub-5ms recovery, SHA-256)    |
+|                               |       (Crash-proof, Tier-1 in-process recovery) |
 |                               v                                                   |
 |  7. Telemetry     ---> [ AgentTrace ] Distributed W3C Traceparent & OTLP          |
 |                               |       (W3C spans + policy.decision attributes)    |
@@ -61,12 +61,12 @@ Most enterprise AI architectures today rely on a fragile **"dependency house of 
 
 | Operational Dimension | Fragmented Market Stack (Presidio + LiteLLM + Langfuse + Temporal) | ZeroStack Enterprise Standard | The ZeroStack Advantage |
 | :--- | :--- | :--- | :--- |
-| **External Dependencies** | **120–180 packages** (PyTorch, transformers, pydantic, anyio, httpx, etc.) | **0 packages** (100% Python Standard Library) | **Zero supply-chain risk.** Installs in seconds without pip conflicts. |
+| **External Dependencies** | **120–180 packages** (PyTorch, transformers, pydantic, anyio, httpx, etc.) | **0 packages** (100% Python Standard Library core) | **Minimal core supply-chain surface.** Installs in seconds without pip conflicts. |
 | **Per-Turn Added Latency** | **250–550 ms** (Neural NER + network pings + proxy overhead) | **0.741 ms (p50) / 0.991 ms (p95)** across all 6 engines | **150x to 400x faster execution.** Real-time response for high-throughput apps. |
-| **Memory Footprint (RSS)** | **1.8 GB – 3.2 GB** (ML model checkpoints + tensor runtimes) | **< 35 MB** total resident memory | Runs on edge microVMs, AWS Lambda, serverless containers, or air-gapped enclaves. |
+| **Memory Footprint (RSS)** | **1.8 GB – 3.2 GB** (ML model checkpoints + tensor runtimes) | **~42 MB measured worker RSS** (Linux `x86_64`) | Runs on edge microVMs, AWS Lambda, serverless containers, or air-gapped enclaves. |
 | **Deterministic Policy & Hook Plane** | Prompt-only markdown rules or external OPA/SaaS guardrails | **ZeroGuard** (`21.1 μs` Python / `4 ms` Rust CLI) | Enforces shell lexing, surrogate egress blocks, retry breakers, and anti-weakening CI diffs. |
-| **Air-Gap / VPC Deployment** | **Fails.** Demands remote model downloads and cloud telemetry endpoints. | **Native.** Zero outbound socket connections or external telemetry leaks. | 100% compliant with high-security bank, defense, and healthcare air-gaps. |
-| **State Machine Durability** | Demands external Go/Java cluster (Temporal) or external Postgres DB. | Embedded atomic **SQLite WAL** with cryptographic SHA-256 event chaining. | Instant sub-5ms crash rehydration with zero external server infrastructure. |
+| **Air-Gap / VPC Deployment** | **Fails.** Demands remote model downloads and cloud telemetry endpoints. | **Native core.** Core pipeline makes zero external network calls (gateway mode calls configured upstream routes only). | Architecturally isolated for bank, defense, and healthcare air-gaps (customer compliance attestation required). |
+| **State Machine Durability** | Demands external Go/Java cluster (Temporal) or external Postgres DB. | Embedded atomic **SQLite WAL** with cryptographic SHA-256 event chaining. | Fast local crash rehydration (Tier-1 in-process `p95 < 5 ms`; see README for measured PG/gateway latencies). |
 | **Tool Catalog Optimization** | None. Stuffs 50–200 tools into LLM prompt ($$$ token cost + context dilution). | **BM25 Inverted Index**: Prunes 1,000 tools to top-5 in **0.258 ms**. | **40%–70% lower model inference token costs.** |
 | **PII Tokenization & Vault** | One-way masking or complex external token vaults with database dependencies. | Ephemeral in-memory vault with **sub-millisecond bidirectional restitution**. | 100% roundtrip accuracy with zero raw secrets written to disk logs. |
 
@@ -175,7 +175,7 @@ client = Anthropic(api_key="your-api-key")
 client = wrap_anthropic(client)
 
 response = client.messages.create(
-    model="claude-3-5-sonnet-20241022",
+    model="claude-sonnet-4-5-20250929",
     max_tokens=1024,
     messages=[{"role": "user", "content": "Audit patient with MRN-9988-1234."}]
 )
@@ -221,7 +221,7 @@ Deploy ZeroStack as a stateless microservice gateway in front of all outbound LL
 In customer support workflows where users submit emails, credit cards, and addresses across 10+ turns, ZeroStack's ephemeral vault maintains consistent token-to-entity mappings across turns without storing raw PII on disk. Tool actions execute against sanitized parameters, and responses are restituted before being rendered to the user.
 
 ### Pattern 3: High-Security Financial & RAG Pipeline Sanitizer
-When ingesting massive tabular data (thousands of bank accounts, employee records, or healthcare claims), ZeroStack processes 2,000 rows (4,000+ entities) in **< 150 ms** ($O(N)$ linear time). Vector database embeddings and retrieval contexts are completely stripped of raw identities, defeating prompt injection and data poisoning attacks.
+When ingesting massive tabular data (thousands of bank accounts, employee records, or healthcare claims), ZeroStack processes 2,000 rows (4,000+ entities) in **< 150 ms** ($O(N)$ linear time). Vector database embeddings and retrieval contexts are stripped of matched raw identities, mitigating raw-PII exfiltration via prompt injection and data poisoning attacks.
 
 ### Pattern 4: Autonomous Background Task Supervisor with Crash Recovery
 For multi-hour batch workflows, ZeroStack's `ZeroLoop` provides atomic commit-before-step durable SQLite WAL checkpoints. If a pod is preempted or terminated by Kubernetes mid-step:

@@ -149,7 +149,8 @@ def estimate_request_micro_usd(
     default_max_output_tokens: int = 16384,
 ) -> int:
     """Estimate a conservative micro-USD reservation ceiling across all supported protocols."""
-    raw_bytes = len(json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+    serialized = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
+    raw_bytes = len(serialized.encode("utf-8"))
     est_in_tokens = max(1, (raw_bytes + 1) // 2)
     raw_max_out: Any = (
         body.get("max_tokens")
@@ -158,17 +159,17 @@ def estimate_request_micro_usd(
     )
     if raw_max_out is None and isinstance(body.get("inferenceConfig"), Mapping):
         raw_max_out = body["inferenceConfig"].get("maxTokens")
-    if raw_max_out is None and isinstance(body.get("generationConfig"), Mapping):
-        raw_max_out = body["generationConfig"].get("maxOutputTokens")
-    if raw_max_out is None and isinstance(body.get("generation_config"), Mapping):
-        raw_max_out = body["generation_config"].get("max_output_tokens")
-    if raw_max_out is None:
-        raw_max_out = default_max_output_tokens
-    try:
-        parsed_max_out = int(raw_max_out)
-        est_out_tokens = max(1, min(parsed_max_out, 131072)) if parsed_max_out > 0 else max(1, int(default_max_output_tokens))
-    except (TypeError, ValueError):
+    for gc_key, mo_key in (("generationConfig", "maxOutputTokens"), ("generation_config", "max_output_tokens")):
+        if raw_max_out is None and isinstance(body.get(gc_key), Mapping):
+            raw_max_out = body[gc_key].get(mo_key)
+    if raw_max_out is None or isinstance(raw_max_out, bool):
         est_out_tokens = max(1, int(default_max_output_tokens))
+    else:
+        try:
+            parsed_max_out = int(raw_max_out)
+            est_out_tokens = max(1, min(parsed_max_out, 131072)) if parsed_max_out > 0 else max(1, int(default_max_output_tokens))
+        except (TypeError, ValueError):
+            est_out_tokens = max(1, int(default_max_output_tokens))
     thinking = body.get("thinking")
     if isinstance(thinking, Mapping):
         tb = thinking.get("budget_tokens")
@@ -176,14 +177,21 @@ def estimate_request_micro_usd(
             est_out_tokens = min(tb, 131072)
     cand_n = body.get("n")
     if type(cand_n) is not int or cand_n < 1:
-        gen_cfg = body.get("generationConfig") if isinstance(body.get("generationConfig"), Mapping) else body.get("generation_config")
-        if isinstance(gen_cfg, Mapping):
-            c_raw = gen_cfg.get("candidateCount") or gen_cfg.get("candidate_count")
-            cand_n = c_raw if (type(c_raw) is int and c_raw >= 1) else 1
-        else:
-            cand_n = 1
+        cand_n = 1
+        for gc_key in ("generationConfig", "generation_config"):
+            gen_cfg = body.get(gc_key)
+            if isinstance(gen_cfg, Mapping):
+                c_raw = gen_cfg.get("candidateCount")
+                if c_raw is None:
+                    c_raw = gen_cfg.get("candidate_count")
+                if type(c_raw) is int and c_raw >= 1:
+                    cand_n = max(cand_n, c_raw)
+                elif type(c_raw) is str and c_raw.isascii() and c_raw.isdigit() and int(c_raw) >= 1:
+                    cand_n = max(cand_n, int(c_raw))
     est_out_tokens *= min(cand_n, 16)
     in_rate = max(1, int(pricing.get("input", _DEFAULT_PRICING["input"])))
+    if '"cache_control"' in serialized or '"cachePoint"' in serialized:
+        in_rate = max(in_rate * 2, int(pricing.get("cache_write", in_rate * 2)))
     out_rate = max(1, int(pricing.get("output", _DEFAULT_PRICING["output"])))
     cost = ((est_in_tokens * in_rate) + (est_out_tokens * out_rate) + 999) // 1000
     return max(1, cost)
@@ -200,6 +208,28 @@ def compute_usage_micro_usd(
     out_tok = 0
     cache_write_tok = 0
     cache_read_tok = 0
+    saw_terminal = False
+
+    def _check_terminal(ev: Mapping[str, Any]) -> None:
+        nonlocal saw_terminal
+        if ev.get("type") in ("message_stop", "response.completed", "messageStop"):
+            saw_terminal = True
+            return
+        if ev.get("finish_reason") or ev.get("finishReason") or ev.get("stop_reason") or ev.get("stopReason"):
+            saw_terminal = True
+            return
+        for lk in ("choices", "candidates"):
+            seq = ev.get(lk)
+            if isinstance(seq, (list, tuple)):
+                for item in seq:
+                    if isinstance(item, Mapping) and (item.get("finish_reason") or item.get("finishReason")):
+                        saw_terminal = True
+                        return
+        for mk in ("delta", "message"):
+            sub = ev.get(mk)
+            if isinstance(sub, Mapping) and (sub.get("stop_reason") or sub.get("stopReason")):
+                saw_terminal = True
+                return
 
     def _accumulate(usage: Mapping[str, Any]) -> None:
         nonlocal in_tok, out_tok, cache_write_tok, cache_read_tok
@@ -227,6 +257,7 @@ def compute_usage_micro_usd(
         for ev in payload_or_events:
             if not isinstance(ev, Mapping):
                 continue
+            _check_terminal(ev)
             usage = (
                 ev.get("usage")
                 or ev.get("usageMetadata")
@@ -238,6 +269,10 @@ def compute_usage_micro_usd(
                 _accumulate(usage)
 
     if in_tok == 0 and out_tok == 0 and cache_write_tok == 0 and cache_read_tok == 0:
+        return max(1, int(fallback_micro_usd))
+    # Interrupted stream carrying only early input tokens (e.g. Anthropic message_start)
+    # without output tokens or a terminal stop event falls back to the full reserved ceiling.
+    if isinstance(payload_or_events, (list, tuple)) and out_tok == 0 and not saw_terminal:
         return max(1, int(fallback_micro_usd))
     in_rate = max(1, int(pricing.get("input", _DEFAULT_PRICING["input"])))
     out_rate = max(1, int(pricing.get("output", _DEFAULT_PRICING["output"])))
@@ -627,10 +662,14 @@ def build_gateway_from_config_dir(
         if isinstance(m_raw.get("pricing_micro_usd_per_1k"), dict):
             for mk, mv in m_raw["pricing_micro_usd_per_1k"].items():
                 if isinstance(mv, dict):
-                    model_pricing[str(mk)] = {
+                    p_entry: Dict[str, int] = {
                         "input": int(mv.get("input", _DEFAULT_PRICING["input"])),
                         "output": int(mv.get("output", _DEFAULT_PRICING["output"])),
                     }
+                    for opt_k in ("cache_write", "cache_read"):
+                        if opt_k in mv and mv[opt_k] is not None and not isinstance(mv[opt_k], bool):
+                            p_entry[opt_k] = int(mv[opt_k])
+                    model_pricing[str(mk)] = p_entry
 
     attestations: List[RetentionAttestation] = []
     route_urls: Dict[str, str] = {}
