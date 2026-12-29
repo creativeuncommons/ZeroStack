@@ -305,7 +305,15 @@ jobs:
           done
           echo "OTLP exported GATEWAY_AUTH_DENIED count: ${EXP_CNT:-0}"
           test "$EXPORTED_OK" = "1"
-          docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml logs otel-collector | grep -q 'GATEWAY_AUTH_DENIED'
+          # Wait briefly for collector batch processor (timeout: 1s) to flush debug exporter log
+          COLLECTOR_OK=0
+          for i in $(seq 1 10); do
+            if docker compose --env-file /tmp/zs.env -f deploy/docker-compose.yml logs otel-collector | grep -q 'GATEWAY_AUTH_DENIED'; then
+              COLLECTOR_OK=1; break
+            fi
+            sleep 1
+          done
+          test "$COLLECTOR_OK" = "1"
       - name: Ephemeral kind cluster Helm install smoke test
         uses: helm/kind-action@v1
         with:

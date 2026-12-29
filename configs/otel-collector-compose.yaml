@@ -15,12 +15,12 @@ processors:
     limit_mib: 256
     spike_limit_mib: 64
   batch:
-    timeout: 2s
+    timeout: 1s
     send_batch_size: 256
 
 exporters:
   debug:
-    verbosity: basic
+    verbosity: detailed
   # otlphttp:
   #   endpoint: "https://otlp.your-siem.internal:4318"
 
