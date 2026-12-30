@@ -128,7 +128,8 @@ jobs:
           path: dist/*
 
   build-rust:
-    name: Build & Smoke ZeroGuard & ZeroMCP Binaries (${{ matrix.target }})
+    name: Build & Smoke ZeroGuard & ZeroMCP Binaries (${{ matrix.label }})
+    needs: [verify-gate]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -136,27 +137,26 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            cross: ""
+            label: x86_64-unknown-linux-gnu
+            extra_cross: ""
             ext: ""
             native_smoke: true
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-            cross: ""
+            label: aarch64-unknown-linux-gnu
+            extra_cross: ""
             ext: ""
             native_smoke: true
           - os: macos-latest
             target: aarch64-apple-darwin
-            cross: ""
+            label: "apple-darwin (aarch64 + x86_64)"
+            extra_cross: "x86_64-apple-darwin"
             ext: ""
             native_smoke: true
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            cross: "x86_64-apple-darwin"
-            ext: ""
-            native_smoke: false
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            cross: ""
+            label: x86_64-pc-windows-msvc
+            extra_cross: ""
             ext: ".exe"
             native_smoke: true
     steps:
@@ -165,24 +165,24 @@ jobs:
           submodules: recursive
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.cross }}
+          targets: ${{ matrix.extra_cross }}
       - name: Build & smoke-test ZeroGuard & ZeroMCP release binaries
         shell: bash
         run: |
           mkdir -p release-bin
-          TARGET_ARGS=""
-          OUT_SUB="target/release"
-          if [ -n "${{ matrix.cross }}" ]; then
-            TARGET_ARGS="--target ${{ matrix.cross }}"
-            OUT_SUB="target/${{ matrix.cross }}/release"
-          fi
-          cargo build --release --locked $TARGET_ARGS --manifest-path packages/ZeroGuard/zeroguard-rs/Cargo.toml
-          cargo build --release --locked $TARGET_ARGS --manifest-path packages/ZeroMCP/zeromcp-rs/Cargo.toml
-          cp "packages/ZeroGuard/zeroguard-rs/${OUT_SUB}/zeroguard${{ matrix.ext }}" "release-bin/zeroguard-${{ matrix.target }}${{ matrix.ext }}"
-          cp "packages/ZeroMCP/zeromcp-rs/${OUT_SUB}/zeromcp${{ matrix.ext }}" "release-bin/zeromcp-${{ matrix.target }}${{ matrix.ext }}"
+          cargo build --release --locked --manifest-path packages/ZeroGuard/zeroguard-rs/Cargo.toml
+          cargo build --release --locked --manifest-path packages/ZeroMCP/zeromcp-rs/Cargo.toml
+          cp "packages/ZeroGuard/zeroguard-rs/target/release/zeroguard${{ matrix.ext }}" "release-bin/zeroguard-${{ matrix.target }}${{ matrix.ext }}"
+          cp "packages/ZeroMCP/zeromcp-rs/target/release/zeromcp${{ matrix.ext }}" "release-bin/zeromcp-${{ matrix.target }}${{ matrix.ext }}"
           if [ "${{ matrix.native_smoke }}" = "true" ]; then
             ./release-bin/zeroguard-${{ matrix.target }}${{ matrix.ext }} version
             ./release-bin/zeromcp-${{ matrix.target }}${{ matrix.ext }} --help >/dev/null
+          fi
+          if [ -n "${{ matrix.extra_cross }}" ]; then
+            cargo build --release --locked --target "${{ matrix.extra_cross }}" --manifest-path packages/ZeroGuard/zeroguard-rs/Cargo.toml
+            cargo build --release --locked --target "${{ matrix.extra_cross }}" --manifest-path packages/ZeroMCP/zeromcp-rs/Cargo.toml
+            cp "packages/ZeroGuard/zeroguard-rs/target/${{ matrix.extra_cross }}/release/zeroguard${{ matrix.ext }}" "release-bin/zeroguard-${{ matrix.extra_cross }}${{ matrix.ext }}"
+            cp "packages/ZeroMCP/zeromcp-rs/target/${{ matrix.extra_cross }}/release/zeromcp${{ matrix.ext }}" "release-bin/zeromcp-${{ matrix.extra_cross }}${{ matrix.ext }}"
           fi
       - uses: actions/upload-artifact@v4
         with:
