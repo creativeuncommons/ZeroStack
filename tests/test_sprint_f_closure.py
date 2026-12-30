@@ -218,8 +218,10 @@ class TestSprintFClosure(unittest.TestCase):
     def test_05_release_dockerignore_and_helm_guards(self) -> None:
         # release.yml must copy plain `zeromcp` binary (not zeromcp-<triple>)
         rel_txt = (SUITE_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-        self.assertIn('zeromcp-rs/${OUT_SUB}/zeromcp${{ matrix.ext }}', rel_txt)
-        self.assertNotIn('zeromcp-rs/${OUT_SUB}/zeromcp-${{ matrix.target }}', rel_txt)
+        self.assertIn('zeromcp-rs/target/release/zeromcp${{ matrix.ext }}', rel_txt)
+        self.assertNotIn('zeromcp-rs/target/release/zeromcp-${{ matrix.target }}', rel_txt)
+        self.assertIn('zeromcp-rs/target/${{ matrix.extra_cross }}/release/zeromcp${{ matrix.ext }}', rel_txt)
+        self.assertNotIn('zeromcp-rs/target/${{ matrix.extra_cross }}/release/zeromcp-${{ matrix.extra_cross }}', rel_txt)
 
         # .dockerignore must exist and exclude .env, .git, *.db
         di = (SUITE_ROOT / ".dockerignore").read_text(encoding="utf-8")
